@@ -353,22 +353,24 @@ Energialehe kokkuvõtte perioodivaliku (eile, 7 päeva, kuud, aastad) andmed. Fa
 
 Analüüsilehe hinnadetsiilide ja kellaaja kaartide andmed. Faile kirjutab töövoog `uuenda-hinnad.yml` (samm 5c,
 `update_analysis`, sama käivitus mis `paevad.json`), üks fail kuu kohta: lõppenud kuu fail enam ei muutu, jooksva kuu oma
-uueneb, kui lisandub päev. Nii ei kasva git'i ajalugu iga käivitusega kogu ajaloo võrra (päev on ~3 kB, kuu ~90 kB, krüpteeritult
-~120 kB).
+uueneb, kui lisandub päev. Nii ei kasva git'i ajalugu iga käivitusega kogu ajaloo võrra (päev on ~4 kB, kuu ~120 kB, krüpteeritult
+~160 kB).
 
 ```json
 {"success":true,"generatedAt":"2026-12-12T16:00:00Z","source":"Solarman (inverter, 15-min) + Elering (lõpphind, Estfeed ost võrgust)",
  "data":{"kuu":"2026-11","days":[{"paev":"2026-11-01","n":96,
-   "hind":[18.42,"… n väärtust …"],"ost":[2.12,"…"],"tarb":[1.98,"…"],"pv":[0.0,"…"],"laad":[0.31,"…"],"tyhj":[0.0,"…"],
+   "hind":[18.42,"… n väärtust …"],"mhind":[8.31,"…"],"ost":[2.12,"…"],"tarb":[1.98,"…"],"pv":[0.0,"…"],"myyk":[0.0,"…"],
+   "laad":[0.31,"…"],"tyhj":[0.0,"…"],
    "kaadrid":96,"src":"solarman","v":1,"cfg":"aeacd889b482","complete":true}]}}
 ```
 
 - Iga sarja `i`-s element on periood päeva algusest + `i` × 15 min (Tallinna päev; kellakeeramise päeval `n` = 92 või 100);
   puuduv väärtus `null`.
 - `hind` = lõpphind s/kWh koos tasude ja KM-ga sel ajal kehtinud tasudega (`calc_final_cents_kwh`, sama mis `paevad.json`-i
-  eurodel; kuutasud pole sees); `ost` = ost võrgust kWh (Estfeed, liitumispunkti arvesti; ainult tunnise vastuse korral tund / 4);
-  `tarb`, `pv`, `laad`, `tyhj` = inverteri maja tarbimine, päikesetoodang, aku laadimine ja tühjendamine kWh (`frame_sample`,
-  nagu päevakokkuvõtetes).
+  eurodel; kuutasud pole sees); `mhind` = müügihind s/kWh (`sell_cents_kwh`: börsihind ilma KM-ta − müügitasu ja
+  tasakaalustamise kulu); `ost` = ost võrgust kWh (Estfeed, liitumispunkti arvesti; ainult tunnise vastuse korral tund / 4);
+  `tarb`, `pv`, `myyk`, `laad`, `tyhj` = inverteri maja tarbimine, päikesetoodang, müük võrku (eksport), aku laadimine ja
+  tühjendamine kWh (`frame_sample`, nagu päevakokkuvõtetes).
 - `kaadrid` = inverteri kaadrite arv, `complete` = kõik kaadrid, hinnad ja Estfeedi kogused olemas. Leht arvestab ainult
   veerandtunde, kus on hind, ost ja tarbimine.
 - **Eilne päev** arvutatakse `paike.json`-i kaadritest ja `hinnad.json`-i ridadest igal käivitusel uuesti, kuni see on täielik.
@@ -843,10 +845,14 @@ Sama parool, disain ja animatsioonid nagu graafikute lehel; andmed `paevad.json`
 |---|---|---|
 | Kasu jaotus: päike ja aku | `paevad.json` | periood **Kogu aeg / 12 kuud / 30 päeva**. Plaadid ja kosk: **tarbimise väärtus** (maja tarbimine iga veerandtunni lõpphinnaga, `loadEur`) − **päikese kasu** (`pvEur`) − **aku kasu** (`batteryGainEur`, laoarvestus) + **inverteri kaod** = **makstud võrgule** (`importEur` − `exportEur`). Inverteri kaod = vahe, mis rahavoogudesse ei jõua (ostetud või toodetud, aga ei jõudnud tarbimisse ega akusse). Kärneri „väiksem kulu“ on päikese ja aku kasu summa |
 | Kuude rahavoog | `paevad.json` | tulp kuus: makstud + päikese kasu + aku kasu (kõrgus ≈ tarbimise väärtus, number tulba kohal); poolik kuu heledam; tabelivaade |
-| Millal maja ostis: hinnadetsiilid | `analuus/*.json` | **Kärneri meetod**: iga kuu veerandtunnid järjestatakse lõpphinna järgi ja jagatakse kümneks võrdse ajaga grupiks (D1 odavaim 10 %, D10 kalleim); periood „Kõik kuud“ või üks kuu. Plaadid: ostude osa odavaimas ja kalleimas 30 % ajas (võrreldes tarbimisega), keskmine ostuhind arvesti järgi vs tarbimise hetkel, väiksem kulu €. Graafik: tarbitud (inverter) ja ostetud (arvesti) kWh, vahe alana (rohkem ostetud = laeti akusse, viirutus = aku kattis). All aku laadimine (üles) ja tühjendamine (alla) samades gruppides – Kärneri teise graafiku (päikese müük) asemel, sest maja võrku peaaegu ei müü |
+| Hinnadetsiilid: kuidas graafikuid lugeda | `analuus/*.json` | Kärneri ülemine riba: D1 … D10, tarbimine · tootmine, arvesti järgi, rohkem · vähem, hind; periood **Kõik kuud** või üks kuu (kehtib mõlemale detsiilikaardile) |
+| Millal maja tarbis ja millal ostis | `analuus/*.json` | **Kärneri meetod**: iga kuu veerandtunnid järjestatakse lõpphinna järgi ja jagatakse kümneks võrdse ajaga grupiks (D1 odavaim 10 %, D10 kalleim). Plaadid nagu Kärneril: ostude osa kõige odavamas ja kallimas 30 % ajas (võrreldes tarbimisega), keskmine ostuhind arvesti järgi vs tarbimise hetkel, väiksem kulu €. Joongraafik: tarbitud (ala nullist, inverter) ja ostetud (arvesti) kWh, vahe alana (rohkem ostetud = laeti akusse, viirutus = aku kattis) koos sildiga „+X kWh lisaks ostetud, maksis Y €“ / „−X kWh ostmata, väärtus Y €“, ostuhind katkendjoonena paremal teljel. All aku laadimine ja tühjendamine samades gruppides samas stiilis |
+| Millal paneelid tootsid ja millal müüdi | `analuus/*.json` | Kärneri teine graafik: grupid **müügihinna** järgi (börsihind ilma KM-ta − müügitasu); toodetud (ala) ja müüdud (inverteri eksport) kWh, vahe alana, müügihind katkendjoonena. Kui võrku müüki praktiliselt pole (< 1 % toodangust), näitavad plaadid tootmise ajastust ja toodangu väärtust tootmise hetke müügihinnaga |
 | Aku laadimine ja kaod | `paevad.json` | laetud/tühjendatud kWh, kaod = laetud − tühjendatud − laetuse muutus (mahutavus `meta.batteryKwh`), hinnavahe (laadimise keskmine hind → tühjendatud kWh väärtus) kuude kaupa; tabelivaade |
 | Kellaaja järgi | `analuus/*.json` | soojuskaardid: maja tarbimine kuu × kellatund (kW) ning viimase `CONFIG.kaardiPaevi` (42) päeva ost võrgust miinus tarbimine või lõpphind päev × kellatund. Kaardid on lõuendil, tooltip näitab väärtusi |
 
+- **Kaks y-telge (teadlik erand):** detsiiligraafikutel on kWh vasakul ja hind (s/kWh) paremal teljel nagu Kärneri originaalil;
+  mujal saidil kehtib reegel „ühelgi graafikul pole kahte y-telge“. Hinna väärtus on iga punkti juures ka sildina.
 - Kuni 15-min ajalugu alles täitub, näitab leht detsiilide kaardil, mitu päeva on ootel; kaardid täienevad iga käivitusega.
 - Kuufailid laaditakse vahemälu kinnitusega (`cache: 'no-cache'`): lõppenud kuu fail tuleb brauseri vahemälust (304).
 - **Seaded:** `analuus.html` alguses `CONFIG` (failid, aku mahutavuse varuväärtus, päev × kellaaeg kaardi päevade arv).

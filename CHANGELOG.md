@@ -10,18 +10,21 @@ See fail kirjeldab rakenduse `index.html` versioonimuudatusi, arhitektuurilisi k
   - **Kasu jaotus** (Kogu aeg / 12 kuud / 30 päeva): tarbimise väärtus (`loadEur`) − päikese kasu (`pvEur`) − aku kasu
     (`batteryGainEur`) + inverteri kaod = makstud võrgule (`importEur` − `exportEur`); plaadid ja kosk.
   - **Kuude rahavoog:** makstud + päikese kasu + aku kasu kuus, poolik kuu heledam, tabelivaade.
-  - **Hinnadetsiilid** (Kärneri meetod: iga kuu veerandtunnid lõpphinna järgi kümneks võrdseks grupiks; Kõik kuud või üks kuu):
-    ostude osa odavaimas/kalleimas 30 % ajas vs tarbimine, keskmine ostuhind arvesti järgi vs tarbimise hetkel, väiksem kulu;
-    tarbitud vs ostetud kWh (vahe alana) ja aku laadimine/tühjendamine samades gruppides.
+  - **Hinnadetsiilid Kärneri graafikute moodi** (iga kuu veerandtunnid hinna järgi kümneks võrdseks grupiks; Kõik kuud või üks
+    kuu): lugemisjuhend (D1 … D10, tarbimine · tootmine, arvesti järgi, rohkem · vähem, hind); **„Millal maja tarbis ja millal
+    ostis“** – Kärneri neli plaati, joongraafik tarbitud (ala) vs ostetud (arvesti), vahe alana koos sildiga („+X kWh lisaks
+    ostetud, maksis Y €“, „−X kWh ostmata, väärtus Y €“), ostuhind katkendjoonena paremal teljel (teadlik erand reeglist „pole
+    kahte y-telge“), aku laadimine/tühjendamine samas stiilis; **„Millal paneelid tootsid ja millal müüdi“** – grupid
+    müügihinna järgi, toodetud vs müüdud ja müügihind (kui müüki pole, plaadid tootmise ajastusest).
   - **Aku laadimine ja kaod** kuude kaupa: laadimise hind → tühjendatud kWh väärtus, kaod kWh ja %, tabelivaade.
   - **Kellaaja kaardid** (lõuend, tooltip): tarbimine kuu × kellatund; ost − tarbimine või lõpphind päev × kellatund (42 päeva).
 - **Töövoog `uuenda-hinnad.yml` samm 5c (`update_analysis`):** uus 15-min ajalugu `analuus/AAAA-KK.json` (üks fail kuu
-  kohta; lõpphind, Estfeedi ost, inverteri tarbimine, päike, aku). Eilne päev `paike.json`-ist, varasemad päikesepargi
+  kohta; lõpphind, müügihind, Estfeedi ost, inverteri tarbimine, päike, müük, aku). Eilne päev `paike.json`-ist, varasemad päikesepargi
   kasutuselevõtust alates Solarmanist + Eleringi hindadest + Estfeedist, 10 päeva käivituse kohta (esimene täitmine ~10 h).
   Lukustussammud avavad/lukustavad ka `analuus/*.json` (`shopt -s nullglob`), salvestussamm lisab kausta `analuus`. Analüüsi
   viga ei takista hindade ega päevakokkuvõtete uuendamist.
 - **Menüü:** link „Analüüs“ kõigil lehtedel; alla 480 px laiusel väiksemad vahed (`css/common.css`), et neli linki mahuksid.
-  `?v=20261212a`: `css/common.css` (kõik lehed), `css/analuus.css`, `js/analuus.js`. `robots.txt`: `Disallow: /analuus/`.
+  `?v=20261212a`: `css/common.css` (kõik lehed); `?v=20261212b`: `css/analuus.css`, `js/analuus.js`. `robots.txt`: `Disallow: /analuus/`.
 - **Kontroll:** töövoo samm kohapeal ajalooandmetega (Solarman/Estfeed/Elering asendatud git'i ajaloo kaadrite ja ridadega,
   22 järjestikust käivitust: täitmine 10 päeva kaupa, siis muutusteta käivitused ei kirjuta faile); lõpphind klapib
   `paevad.json`-i `importEur`-iga ±0,03 %. Leht Chrome 1280 ja 390 px, hele ja tume teema: skriptivigu pole; 1.11.–11.12.2026

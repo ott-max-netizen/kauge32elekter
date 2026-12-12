@@ -7,11 +7,14 @@
 /* ---------- 1. Bento: kõik kaardid täislaiuses (telefonis üks veerg DOM-järjekorras) ---------- */
 @media (min-width: 640px) {
   #section-kasu { grid-area: kasu; }   #section-kuud { grid-area: kuud; }   #section-dets { grid-area: dets; }
-  #section-aku { grid-area: aku; }     #section-kaart { grid-area: kaart; }
+  #section-ost { grid-area: ost; }     #section-myyk { grid-area: myyk; }   #section-aku { grid-area: aku; }
+  #section-kaart { grid-area: kaart; }
   .layout { grid-template-areas:
     "kasu kasu kasu kasu kasu kasu"
     "kuud kuud kuud kuud kuud kuud"
     "dets dets dets dets dets dets"
+    "ost ost ost ost ost ost"
+    "myyk myyk myyk myyk myyk myyk"
     "aku aku aku aku aku aku"
     "kaart kaart kaart kaart kaart kaart"; }
 }
@@ -20,23 +23,27 @@
     "kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu"
     "kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud"
     "dets dets dets dets dets dets dets dets dets dets dets dets"
+    "ost ost ost ost ost ost ost ost ost ost ost ost"
+    "myyk myyk myyk myyk myyk myyk myyk myyk myyk myyk myyk myyk"
     "aku aku aku aku aku aku aku aku aku aku aku aku"
     "kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart"; }
 }
 
 /* ---------- 2. Kaardi juhtnupud (lüliti vasakul, vihje paremal) ---------- */
 .card__controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
-#kasu-note:empty, #kuud-note:empty, #dets-note:empty, #heat-note:empty, #akudets-note:empty { display: none; }
+#kasu-note:empty, #kuud-note:empty, #dets-note:empty, #heat-note:empty, #akudets-note:empty, #ost-foot:empty, #myyk-foot:empty { display: none; }
 
 /* ---------- 3. Graafiku kast: kõrgus on siin, Chart.js täidab selle (maintainAspectRatio: false) ---------- */
 .chart-box { position: relative; width: 100%; height: 240px; }
 .chart-box > canvas { display: block; }
 .chart-box--tall { height: 280px; }
 .chart-box--waterfall { height: 200px; }
+.chart-box--dets { height: 300px; }   /* Kärneri stiilis detsiiligraafik: kWh vasakul, hind (s/kWh) paremal teljel */
 @media (min-width: 1024px) {
   .chart-box { height: 260px; }
   .chart-box--tall { height: 320px; }
   .chart-box--waterfall { height: 210px; }
+  .chart-box--dets { height: 340px; }
 }
 .chart-box__fallback { margin: 0; padding: var(--s4) 0; font-size: var(--fs-small); color: var(--muted); }
 
@@ -46,16 +53,21 @@
 .swatch--home { --swatch: var(--home); }
 .swatch--battery { --swatch: var(--battery); }
 .legend__swatch--line { height: 3px; }
+.legend__swatch--dash {   /* hinna katkendjoon */
+  height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--text);
+}
 .legend__swatch--hatch {   /* „vähem ostetud“: viirutus nagu graafikul */
   background: repeating-linear-gradient(135deg, var(--swatch, var(--muted)) 0 2px, transparent 2px 5px);
   box-shadow: inset 0 0 0 1px var(--swatch, var(--muted));
 }
 
-/* ---------- 5. Detsiilide kokkuvõte graafiku all ja aku alampealkiri ---------- */
-.dets-ann { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s2) var(--s4); }
-.dets-ann__item { margin: 0; padding-left: var(--s2); border-left: 3px solid var(--battery); font-size: var(--fs-small); line-height: 1.45; color: var(--text); }
-.dets-ann__item:empty { display: none; }
-.dets-ann__item strong { font-variant-numeric: tabular-nums; }
+/* ---------- 5. Hinnadetsiilid: lugemisjuhend (Kärneri ülemine riba), plaatide tekst ja aku alampealkiri ---------- */
+.guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s3) var(--s4); margin: 0; }
+.guide__item { min-width: 0; }
+.guide dt { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0 0 2px; font-size: var(--fs-small); font-weight: 700; color: var(--text); }
+.guide dt .legend__swatch { margin-right: 0; }
+.guide dd { margin: 0; font-size: var(--fs-small); line-height: 1.45; color: var(--muted); }
+#ost-stats .stat__time, #myyk-stats .stat__time { white-space: normal; }
 .dets-sub { margin-top: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
 
 /* ---------- 6. Kahe rühmaga kaart (kellaaja kaardid): kitsal üksteise all, laial (≥ 900 px sisu) kõrvuti ---------- */

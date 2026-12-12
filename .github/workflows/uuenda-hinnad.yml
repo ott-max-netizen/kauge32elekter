@@ -1751,8 +1751,9 @@ jobs:
               warn(f"Päevakokkuvõtteid ei õnnestunud uuendada: {e}")
 
           # 5c. Analüüsilehe 15-min ajalugu (analuus/AAAA-KK.json, leht analuus.html): iga lõppenud Tallinna päeva veerandtunnid –
-          # lõpphind (s/kWh koos tasude ja KM-ga, sel ajal kehtinud tasudega: calc_final_cents_kwh), ost võrgust (Estfeed,
-          # liitumispunkti arvesti) ning inverteri maja tarbimine, päike, aku laadimine ja tühjendamine (kWh, frame_sample).
+          # lõpphind (s/kWh koos tasude ja KM-ga, sel ajal kehtinud tasudega: calc_final_cents_kwh), müügihind (s/kWh,
+          # sell_cents_kwh), ost võrgust (Estfeed, liitumispunkti arvesti) ning inverteri maja tarbimine, päike, müük võrku, aku
+          # laadimine ja tühjendamine (kWh, frame_sample).
           # Leht arvutab neist hinnadetsiilid ja kellaaja soojuskaardid. Üks fail kuu kohta: lõppenud kuu fail enam ei muutu
           # (git'i ajalugu ei kasva iga käivitusega kogu ajaloo võrra), jooksva kuu oma uueneb, kui lisandub päev.
           # Eilne päev arvutatakse paike.json-i kaadritest ja hinnad.json-i ridadest (hind ja Estfeedi kWh); puuduvad ja
@@ -1765,7 +1766,7 @@ jobs:
           ANALUUS_VERSION = 1         # päevakirje reeglite versioon; suurenda reeglite muutumisel (päevad arvutatakse uuesti)
           MAX_ANALUUS_PARING = 10     # mitu päeva ühe käivitusega Solarmanist laetakse
           ANALUUS_KORDUS_PAEVI = 3    # nii mitu päeva tagasi täidetakse puuduvad Estfeedi kogused uuesti
-          ANALUUS_SARJAD = ("hind", "ost", "tarb", "pv", "laad", "tyhj")
+          ANALUUS_SARJAD = ("hind", "mhind", "ost", "tarb", "pv", "myyk", "laad", "tyhj")
 
           def quarter_kwh(kwh_map):
               """Estfeedi kogused 15-min ridadeks {ts: kWh}; ainult tunnised kogused jagatakse neljaks (nagu hinnad.json-is)."""
@@ -1795,7 +1796,9 @@ jobs:
                   ts = t0 + i * SOLAR_FRAME_S
                   spot = price_by_ts.get(ts, price_by_ts.get(ts - ts % 3600))
                   if spot is not None:
-                      ser["hind"][i] = round(calc_final_cents_kwh(spot, datetime.fromtimestamp(ts, TZ), tariff_cfg), 2)
+                      dt_q = datetime.fromtimestamp(ts, TZ)
+                      ser["hind"][i] = round(calc_final_cents_kwh(spot, dt_q, tariff_cfg), 2)
+                      ser["mhind"][i] = round(sell_cents_kwh(spot, dt_q, tariff_cfg), 2)
                   kwh = kwh_by_ts.get(ts)
                   if kwh is not None and math.isfinite(kwh):
                       ser["ost"][i] = round(max(0.0, kwh), 2)
@@ -1807,6 +1810,8 @@ jobs:
                       ser["tarb"][i] = round(s["load"] * h, 2)
                   if s["pv"] is not None:
                       ser["pv"][i] = round(s["pv"] * h, 2)
+                  if s["exp"] is not None:
+                      ser["myyk"][i] = round(s["exp"] * h, 2)
                   if s["bat"] is not None:
                       ser["laad"][i] = round(max(0.0, s["bat"]) * h, 2)
                       ser["tyhj"][i] = round(max(0.0, -s["bat"]) * h, 2)
@@ -1877,6 +1882,7 @@ jobs:
                       spot = price_map.get(ts)
                       if rec["hind"][i] is None and spot is not None:
                           rec["hind"][i] = round(calc_final_cents_kwh(spot, datetime.fromtimestamp(ts, TZ), tariff_cfg), 2)
+                          rec["mhind"][i] = round(sell_cents_kwh(spot, datetime.fromtimestamp(ts, TZ), tariff_cfg), 2)
                   rec["complete"] = analysis_complete(rec)
 
               # Puuduvad ja vananenud päevad ning paike.json-ist poolikult arvutatud päev Solarmanist (uuemad enne)

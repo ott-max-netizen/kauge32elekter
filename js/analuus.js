@@ -212,58 +212,73 @@ function monthRows() {
   });
 }
 
-/** Ühe päeva veerandtunnid, kus on hind, ost ja tarbimine: [{ ts, hind, ost, tarb, laad, tyhj, pv }]. */
-function dayQuarters(rec) {
-  const t0 = dayStart(rec.paev).getTime();
+/** Ühe päeva veerandtunnid, kus on hinnatulp `price` ja kõik `need` väljad: [{ hind, mhind, ost, tarb, pv, myyk, laad, tyhj }]. */
+function dayQuarters(rec, price, need) {
   const out = [];
+  const val = (k, i) => (Array.isArray(rec[k]) ? num(rec[k][i]) : null);
   for (let i = 0; i < rec.n; i++) {
-    const hind = num(rec.hind[i]);
-    const ost = num(rec.ost[i]);
-    const tarb = num(rec.tarb[i]);
-    if (hind == null || ost == null || tarb == null) continue;
-    out.push({ ts: t0 + i * 15 * MINUTE_MS, hind, ost, tarb, laad: num(rec.laad[i]) || 0, tyhj: num(rec.tyhj[i]) || 0, pv: num(rec.pv && rec.pv[i]) || 0 });
+    const q = { hind: val('hind', i), mhind: val('mhind', i), ost: val('ost', i), tarb: val('tarb', i), pv: val('pv', i),
+      myyk: val('myyk', i), laad: val('laad', i), tyhj: val('tyhj', i) };
+    if (q[price] == null || need.some(k => q[k] == null)) continue;
+    out.push(q);
   }
   return out;
 }
 
-/** Hinnadetsiilid (Kärneri meetod): iga kuu veerandtunnid lõpphinna järgi kümneks võrdse ajaga grupiks; valitud kuud kokku. */
-function deciles(period) {
-  const groups = Array.from({ length: 10 }, (_, i) => ({ nr: i + 1, n: 0, hindSum: 0, tarb: 0, ost: 0, laad: 0, tyhj: 0, pv: 0, ostEur: 0, tarbEur: 0 }));
+const DEC_FIELDS = ['ost', 'tarb', 'pv', 'myyk', 'laad', 'tyhj'];
+
+/** Hinnadetsiilid (Kärneri meetod): iga kuu veerandtunnid hinnatulba `price` järgi kümneks võrdse ajaga grupiks, valitud kuud
+ *  kokku. Igas grupis kWh summad ja euroväärtus (iga veerandtund oma hinnaga), keskmine hind. */
+function deciles(period, price, need) {
+  const groups = Array.from({ length: 10 }, (_, i) => {
+    const g = { nr: i + 1, n: 0, priceSum: 0 };
+    for (const k of DEC_FIELDS) { g[k] = 0; g[`${k}Eur`] = 0; }
+    return g;
+  });
   let from = null;
   let to = null;
   let quarters = 0;
   for (const month of state.months) {
     if (period !== 'all' && month.kuu !== period) continue;
-    const qs = month.days.flatMap(dayQuarters).sort((a, b) => a.hind - b.hind);
+    const qs = month.days.flatMap(r => dayQuarters(r, price, need)).sort((a, b) => a[price] - b[price]);
     qs.forEach((q, i) => {
       const g = groups[Math.floor(i * 10 / qs.length)];
-      g.n++; g.hindSum += q.hind; g.tarb += q.tarb; g.ost += q.ost; g.laad += q.laad; g.tyhj += q.tyhj; g.pv += q.pv;
-      g.ostEur += q.ost * q.hind / 100; g.tarbEur += q.tarb * q.hind / 100;
+      g.n++;
+      g.priceSum += q[price];
+      for (const k of DEC_FIELDS) {
+        const v = q[k] || 0;
+        g[k] += v;
+        g[`${k}Eur`] += v * q[price] / 100;
+      }
     });
     quarters += qs.length;
-    for (const d of month.days) {
-      if (!from || d.paev < from) from = d.paev;
-      if (!to || d.paev > to) to = d.paev;
+    if (qs.length) {
+      for (const d of month.days) {
+        if (!from || d.paev < from) from = d.paev;
+        if (!to || d.paev > to) to = d.paev;
+      }
     }
   }
   if (!quarters) return null;
-  for (const g of groups) { g.hind = g.n ? g.hindSum / g.n : null; g.vahe = g.ost - g.tarb; g.vaheEur = g.ostEur - g.tarbEur; }
+  for (const g of groups) g.price = g.n ? g.priceSum / g.n : null;
   const S = (key, pick = () => true) => groups.filter(pick).reduce((s, g) => s + g[key], 0);
-  const cheap = g => g.nr <= 3;
-  const dear = g => g.nr >= 8;
-  const more = groups.filter(g => g.vahe > 0);
-  const less = groups.filter(g => g.vahe <= 0);
+  return { groups, quarters, from, to, S, cheap: g => g.nr <= 3, dear: g => g.nr >= 8 };
+}
+
+/** Kahe sarja vahe grupiti (Kärneri „Rohkem · Vähem“): rohkem = a > b, vähem = a < b; kWh ja euroväärtus. */
+function areaParts(groups, a, b) {
+  const more = groups.filter(g => g[a] - g[b] > 0);
+  const less = groups.filter(g => g[a] - g[b] <= 0);
   const span = list => (list.length ? (list.length > 1 ? `D${list[0].nr}–D${list[list.length - 1].nr}` : `D${list[0].nr}`) : '');
-  return {
-    groups, quarters, from, to,
-    ostCheap: S('ost', cheap) / S('ost'), tarbCheap: S('tarb', cheap) / S('tarb'),
-    ostDear: S('ost', dear) / S('ost'), tarbDear: S('tarb', dear) / S('tarb'),
-    laadCheap: S('laad') > 0 ? S('laad', cheap) / S('laad') : null, tyhjDear: S('tyhj') > 0 ? S('tyhj', dear) / S('tyhj') : null,
-    ostPrice: 100 * S('ostEur') / S('ost'), tarbPrice: 100 * S('tarbEur') / S('tarb'),
-    ostEur: S('ostEur'), tarbEur: S('tarbEur'),
-    more: { span: span(more), kwh: more.reduce((s, g) => s + g.vahe, 0), eur: more.reduce((s, g) => s + g.vaheEur, 0) },
-    less: { span: span(less), kwh: -less.reduce((s, g) => s + g.vahe, 0), eur: -less.reduce((s, g) => s + g.vaheEur, 0) }
+  const sum = (list, f) => list.reduce((s, g) => s + f(g), 0);
+  const part = (list, sign) => {
+    const kwh = sign * sum(list, g => g[a] - g[b]);
+    const eur = sign * sum(list, g => g[`${a}Eur`] - g[`${b}Eur`]);
+    const peak = list.reduce((best, g) => (!best || Math.abs(g[a] - g[b]) > Math.abs(best[a] - best[b]) ? g : best), null);
+    return { span: span(list), kwh, eur, price: kwh > 0 ? 100 * eur / kwh : null, peak,
+      first: list.length ? list[0].nr : null, last: list.length ? list[list.length - 1].nr : null };
   };
+  return { more: part(more, 1), less: part(less, -1) };
 }
 
 /** Päevad päikesepargi kasutuselevõtust eilseni, mille 15-min ajalugu puudub (töövoog laadib neid järk-järgult). */
@@ -391,6 +406,78 @@ const UNIT_PLUGIN = {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     haloLabel(ctx, opts.text, y && y.left != null ? y.left : a.left, a.top - 8, C.muted);
+    const y2 = chart.scales.y2;
+    if (opts.right && y2) {   // parempoolse telje ühik (Kärneri stiilis detsiiligraafikute hind)
+      ctx.textAlign = 'right';
+      haloLabel(ctx, opts.right, y2.right, a.top - 8, C.muted);
+    }
+    ctx.restore();
+  }
+};
+
+/** Kärneri stiilis alade sildid (options.plugins.areaNotes.items: [{ from, to, dataset: [a, b], lines: [paks, väike] }]): ala keskel
+ *  (detsiilid from…to) alumise joone all, kui seal on ruumi; muidu joonte vahel või ülemise kohal. Kitsal graafikul ainult esimene rida. */
+const AREA_NOTES = {
+  id: 'areaNotes',
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || !Array.isArray(opts.items)) return;
+    const { ctx, chartArea: area, scales: { x, y } } = chart;
+    const narrow = area.right - area.left < 520;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const item of opts.items) {
+      const lines = narrow ? item.lines.slice(0, 1) : item.lines;
+      const mid = (item.from + item.to) / 2;
+      const px = x.getPixelForValue(mid);
+      const at = ds => {   // joone väärtus murdosalisel indeksil (lineaarne vahepealne)
+        const data = chart.data.datasets[ds].data;
+        const i0 = Math.floor(mid);
+        const i1 = Math.min(data.length - 1, i0 + 1);
+        return y.getPixelForValue(data[i0] + (data[i1] - data[i0]) * (mid - i0));
+      };
+      const ya = at(item.dataset[0]);
+      const yb = at(item.dataset[1]);
+      const h = lines.length * 15;
+      const lower = Math.max(ya, yb);
+      const upper = Math.min(ya, yb);
+      let py;
+      if (lower + 12 + h <= area.bottom - 4) py = lower + 12 + h / 2;
+      else if (lower - upper >= h + 12) py = (ya + yb) / 2;
+      else py = upper - h / 2 - 10;
+      py = Math.max(area.top + h / 2, Math.min(area.bottom - h / 2, py));
+      ctx.font = `700 13px ${C.font}`;
+      const w = Math.max(...lines.map((l, i) => { ctx.font = i ? `500 11px ${C.font}` : `700 13px ${C.font}`; return ctx.measureText(l).width; }));
+      const cx = Math.max(area.left + w / 2 + 2, Math.min(area.right - w / 2 - 2, px));
+      lines.forEach((line, i) => {
+        const yy = py - (h / 2) + 7.5 + i * 15;
+        ctx.font = i ? `500 11px ${C.font}` : `700 13px ${C.font}`;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = C.plot;
+        ctx.strokeText(line, cx, yy);
+        ctx.fillStyle = i ? C.muted : C.text;
+        ctx.fillText(line, cx, yy);
+      });
+    }
+    ctx.restore();
+  }
+};
+
+/** x-telje otste märkused Kärneri moodi: „← odavaim 10 %“ vasakul ja „kalleim 10 % →“ paremal (vajab layout.padding.bottom). */
+const AXIS_ENDS = {
+  id: 'axisEnds',
+  afterDraw(chart, args, opts) {
+    if (!opts || !opts.left) return;
+    const { ctx, scales: { x } } = chart;
+    ctx.save();
+    ctx.font = `500 11px ${C.font}`;
+    ctx.fillStyle = C.muted;
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'left';
+    ctx.fillText(opts.left, x.getPixelForValue(0) - 10, chart.height - 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(opts.right, x.getPixelForValue(x.ticks.length - 1) + 10, chart.height - 2);
     ctx.restore();
   }
 };
@@ -630,7 +717,7 @@ function drawKuud() {
     NF.d0.format(tot.paid), NF.d0.format(tot.solar), NF.d0.format(tot.battery), signed(tot.loss, NF.d0.format), NF.d1.format(100 * tot.paid / tot.load)]));
 }
 
-/** Perioodi lüliti olemasolevate kuude järgi (Kõik kuud + iga 15-min ajalooga kuu). */
+/** Perioodi lüliti olemasolevate kuude järgi (Kõik kuud + iga 15-min ajalooga kuu); kehtib mõlemale detsiilikaardile. */
 function buildPeriodControl() {
   const box = byId('dets-period');
   const months = state.months.filter(m => m.days.length);
@@ -640,116 +727,207 @@ function buildPeriodControl() {
   for (const v of values) {
     const id = `dets-${v}`;
     const input = el('input', { type: 'radio', name: 'dets-period', id, value: v, checked: v === state.detsPeriod });
-    input.addEventListener('change', () => { if (input.checked) { state.detsPeriod = v; drawSection('dets'); } });
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      state.detsPeriod = v;
+      for (const s2 of ['dets', 'ost', 'myyk']) if (state.drawn.has(s2)) drawSection(s2);
+    });
     nodes.push(input, el('label', { for: id, text: v === 'all' ? 'Kõik kuud' : monthShort.format(monthDate(v)) }));
   }
   box.replaceChildren(...nodes);
   box.hidden = months.length < 1;
 }
 
-function drawDets() {
-  const d = deciles(state.detsPeriod);
-  const missing = missingHistoryDays();
-  if (!d) {
-    const text = state.errors.history || (missing ? `15-min ajalugu alles kogutakse (${missing} päeva ootel); töövoog lisab seda iga poole tunni järel.` : '15-min ajalugu pole veel.');
-    cardNotice('section-dets', text);
-    return;
-  }
-  cardNotice('section-dets', null);
-  setText('dets-note', `${dateShort.format(keyDate(d.from))} – ${dateShort.format(keyDate(d.to))}, ${NF.d0.format(d.quarters)} veerandtundi` + (missing ? ` · ${missing} päeva ajalugu veel ootel` : ''));
-  countUp(byId('dets-cheap'), 100 * d.ostCheap, v => NF.d0.format(v), '%');
-  setText('dets-cheap-sub', `tarbimisest ${NF.d0.format(100 * d.tarbCheap)} %`);
-  countUp(byId('dets-dear'), 100 * d.ostDear, v => NF.d0.format(v), '%');
-  setText('dets-dear-sub', `tarbimisest ${NF.d0.format(100 * d.tarbDear)} %`);
-  countUp(byId('dets-price'), d.ostPrice, v => NF.d1.format(v), 's/kWh');
-  setText('dets-price-sub', `arvesti järgi; tarbimise hetkel ostes ${fmtCents(d.tarbPrice)}`);
-  countUp(byId('dets-gain'), d.tarbEur - d.ostEur, v => NF.d0.format(v), '€');
-  setText('dets-gain-sub', `ost ${fmtEur(d.ostEur)}, tarbimise hetkel oleks ${fmtEur(d.tarbEur)}`);
-  const ann = (id, lead, sign, part, verb) => {
-    if (!part.span) { byId(id).replaceChildren(); return; }
-    byId(id).replaceChildren(`${lead} ${part.span}: `, el('strong', { text: `${sign}${fmtKwh(part.kwh)}` }),
-      `, ${verb} ${fmtEur(part.eur)} (${fmtCents(100 * part.eur / part.kwh)})`);
-  };
-  ann('dets-more', 'Rohkem ostetud', '+', d.more, 'maksis');
-  ann('dets-less', 'Vähem ostetud', '−', d.less, 'väärtus');
-  setText('akudets-note', d.laadCheap != null && d.tyhjDear != null
-    ? `${NF.d0.format(100 * d.laadCheap)} % laadimisest odavaimas 30 % ajas, ${NF.d0.format(100 * d.tyhjDear)} % tühjendamisest kalleimas 30 % ajas` : '');
-  if (!chartsOk()) return;
+/** Valitud perioodi nimi Kärneri pealkirja moodi: „oktoober 2026 – detsember 2026“ või üks kuu. */
+function periodLabel(d) {
+  const a = monthLong.format(monthDate(d.from.slice(0, 7)));
+  const b = monthLong.format(monthDate(d.to.slice(0, 7)));
+  return a === b ? a : `${a} – ${b}`;
+}
 
+function historyNotice() {
+  const missing = missingHistoryDays();
+  return state.errors.history || (missing ? `15-min ajalugu alles kogutakse (${missing} päeva ootel); töövoog lisab seda iga käivitusega.` : '15-min ajalugu pole veel.');
+}
+
+function drawDets() {
+  const d = deciles(state.detsPeriod, 'hind', ['ost', 'tarb']);
+  const missing = missingHistoryDays();
+  if (!d) { setText('dets-note', historyNotice()); return; }
+  setText('dets-note', `${dateShort.format(keyDate(d.from))} – ${dateShort.format(keyDate(d.to))}` + (missing ? ` · ${missing} päeva ajalugu veel ootel` : ''));
+}
+
+/** Kärneri stiilis detsiiligraafik: kaks kWh joont (a = täidetud ala nullist, b = arvesti joon), nende vahe alana
+ *  (rohkem = täide, vähem = viirutus) ja grupi keskmine hind katkendjoonena paremal teljel. */
+function karnerChart(canvasId, d, cfg) {
   const g = d.groups;
-  const wide = byId('c-dets').parentElement.clientWidth >= 560;
-  const labels = g.map(x => [`D${x.nr}`, x.hind != null ? NF.d1.format(x.hind) : '—']);
-  byId('c-dets').setAttribute('aria-label', 'Tarbitud ja ostetud kWh hinnadetsiilides: ' + g.map(x => `D${x.nr} hind ${fmtCents(x.hind)}, tarbitud ${fmtKwh(x.tarb)}, ostetud ${fmtKwh(x.ost)}`).join('; ') + '.');
-  const pattern = hatch(C.battery);
-  upsert('c-dets', {
+  const parts = areaParts(g, cfg.b.key, cfg.a.key);
+  const notes = [];
+  const note = (p, sign, verb) => {
+    if (!p.peak || p.kwh < 0.5) return;
+    notes.push({ from: p.first - 1, to: p.last - 1, dataset: [0, 1],
+      lines: [`${sign}${fmtKwh(p.kwh)}`, `${verb} ${cfg.money(p)} (${fmtCents(p.price)})`] });
+  };
+  note(parts.more, '+', cfg.moreText);
+  note(parts.less, '−', cfg.lessText);
+  const prices = g.map(x => x.price);
+  const wide = byId(canvasId).parentElement.clientWidth >= 520;
+  byId(canvasId).setAttribute('aria-label', `${cfg.title}: ` + g.map(x => `D${x.nr} ${cfg.a.label.toLowerCase()} ${fmtKwh(x[cfg.a.key])}, ${cfg.b.label.toLowerCase()} ${fmtKwh(x[cfg.b.key])}, ${cfg.priceLabel.toLowerCase()} ${fmtCents(x.price)}`).join('; ') + '.');
+  upsert(canvasId, {
     type: 'line',
-    plugins: [UNIT_PLUGIN, POINT_LABELS],
+    plugins: [UNIT_PLUGIN, POINT_LABELS, AREA_NOTES, AXIS_ENDS],
     data: {
-      labels,
+      labels: g.map(x => `D${x.nr}`),
       datasets: [
-        { label: 'Tarbitud', data: g.map(x => x.tarb), borderColor: C.home, backgroundColor: C.home, borderWidth: LINE_W, pointRadius: 3, pointHoverRadius: 5, fill: false, tension: 0 },
-        { label: 'Ostetud', data: g.map(x => x.ost), borderColor: C.grid, backgroundColor: C.grid, borderWidth: LINE_W, pointRadius: 3, pointHoverRadius: 5, tension: 0,
-          fill: { target: 0, above: C.alpha(C.battery, 0.35), below: pattern } }
+        { label: cfg.a.label, data: g.map(x => x[cfg.a.key]), yAxisID: 'y', borderColor: cfg.a.color, backgroundColor: C.alpha(cfg.a.color, 0.16),
+          fill: 'origin', borderWidth: LINE_W, pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: cfg.a.color, tension: 0, order: 3 },
+        { label: cfg.b.label, data: g.map(x => x[cfg.b.key]), yAxisID: 'y', borderColor: cfg.b.color, backgroundColor: cfg.b.color,
+          fill: { target: 0, above: C.alpha(C.battery, 0.38), below: hatch(C.alpha(cfg.lessColor, 0.7)) }, borderWidth: LINE_W + 0.5, pointRadius: 3.5,
+          pointHoverRadius: 5, pointBackgroundColor: cfg.b.color, tension: 0, order: 2 },
+        { label: cfg.priceLabel, data: prices, yAxisID: 'y2', borderColor: C.text, backgroundColor: C.text, borderDash: [5, 4], borderWidth: 1.5,
+          pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: C.text, fill: false, tension: 0, order: 1 }
       ]
     },
     options: {
       responsive: true, maintainAspectRatio: false, animation: motion() ? { duration: 700 } : false,
-      layout: { padding: { top: PAD_TOP } },
+      layout: { padding: { top: PAD_TOP, bottom: 16 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
-        unitLabel: { text: 'kWh' },
-        pointLabels: { items: wide ? g.map((x, i) => ({ dataset: 1, index: i, text: signed(x.vahe, NF.d0.format), pos: x.vahe >= 0 ? 'top' : 'bottom', muted: true })) : [] },
+        unitLabel: { text: 'kWh', right: 's/kWh' },
+        axisEnds: { left: wide ? '← odavaim 10 %' : '← odavaim', right: wide ? 'kalleim 10 % →' : 'kalleim →' },
+        areaNotes: { items: notes },
+        pointLabels: { items: g.map((x, i) => (x.price != null ? { dataset: 2, index: i, text: NF.d1.format(x.price), pos: 'top' } : null)).filter(Boolean) },
         tooltip: tooltip({ callbacks: {
-          title: items => { const x = g[items[0].dataIndex]; return `D${x.nr} · keskmine ${fmtCents(x.hind)}`; },
-          label: item => ` ${item.dataset.label}: ${fmtKwh(item.parsed.y)}`,
-          footer: items => {
-            const x = g[items[0].dataIndex];
-            return [`Vahe ${signed(x.vahe, fmtKwh)} (${signed(x.vaheEur, fmtEur)})`, `Aku laeti ${fmtKwh(x.laad)}, tühjenes ${fmtKwh(x.tyhj)}`, `Päike ${fmtKwh(x.pv)}`];
-          }
+          title: items => `D${g[items[0].dataIndex].nr} · ${cfg.priceLabel.toLowerCase()} ${fmtCents(g[items[0].dataIndex].price)}`,
+          label: item => (item.datasetIndex === 2 ? null : ` ${item.dataset.label}: ${fmtKwh(item.parsed.y)}`),
+          footer: items => cfg.footer(g[items[0].dataIndex])
         } })
       },
       scales: {
-        x: axis({ grid: { display: false }, ticks: { color: C.muted, maxRotation: 0, autoSkip: false, font: { size: 11 } } }),
-        y: axis({ beginAtZero: true, ticks: { color: C.muted, padding: 6, maxTicksLimit: 6, callback: v => NF.d0.format(v) } })
+        x: axis({ grid: { display: false }, ticks: { color: C.text, maxRotation: 0, autoSkip: false, font: { weight: '600' } } }),
+        y: axis({ beginAtZero: true, grace: '8%', ticks: { color: C.muted, padding: 6, maxTicksLimit: 6, callback: v => NF.d0.format(v) } }),
+        y2: axis({ position: 'right', beginAtZero: Math.min(...prices.filter(v => v != null)) >= 0, grace: '12%', grid: { drawOnChartArea: false, drawTicks: false },
+          ticks: { color: C.muted, padding: 6, maxTicksLimit: 6, callback: v => NF.d0.format(v) } })
       }
     }
   });
+  return parts;
+}
 
-  const bandWide = byId('c-akudets').parentElement.clientWidth >= 420;
-  byId('c-akudets').setAttribute('aria-label', 'Aku laadimine ja tühjendamine hinnadetsiilides: ' + g.map(x => `D${x.nr} laeti ${fmtKwh(x.laad)}, tühjenes ${fmtKwh(x.tyhj)}`).join('; ') + '.');
-  const items = [];
-  if (bandWide) g.forEach((x, i) => {
-    if (x.laad >= 1) items.push({ dataset: 0, index: i, text: NF.d0.format(x.laad), pos: 'top', muted: true });
-    if (x.tyhj >= 1) items.push({ dataset: 1, index: i, text: NF.d0.format(x.tyhj), pos: 'bottom', muted: true });
+function stat(id, value, unit, sub, digits = 0) {
+  countUp(byId(id), value, v => (digits ? NF.d1 : NF.d0).format(v), unit);
+  setText(`${id}-sub`, sub);
+}
+
+function drawOst() {
+  const d = deciles(state.detsPeriod, 'hind', ['ost', 'tarb']);
+  if (!d) { cardNotice('section-ost', historyNotice()); return; }
+  cardNotice('section-ost', null);
+  const S = d.S;
+  setText('ost-period', periodLabel(d));
+  stat('ost-cheap', 100 * S('ost', d.cheap) / S('ost'), '%', `ostudest langes kõige odavamasse 30 % aega, tarbimisest ${NF.d0.format(100 * S('tarb', d.cheap) / S('tarb'))} %`);
+  stat('ost-dear', 100 * S('ost', d.dear) / S('ost'), '%', `ostudest langes kõige kallimasse 30 % aega, tarbimisest ${NF.d0.format(100 * S('tarb', d.dear) / S('tarb'))} %`);
+  stat('ost-price', 100 * S('ostEur') / S('ost'), 's/kWh', `keskmine ostuhind arvesti järgi, tarbimise hetkel ostes ${fmtCents(100 * S('tarbEur') / S('tarb'))}`, 1);
+  stat('ost-gain', S('tarbEur') - S('ostEur'), '€', `väiksem kulu: ostud arvesti järgi ${fmtEur(S('ostEur'))}, tarbimise hetkel ostes oleks maksnud ${fmtEur(S('tarbEur'))}`);
+  setText('ost-foot', `Tarbitud ${fmtKwh(S('tarb'))}, ostetud ${fmtKwh(S('ost'))}. Arvesti järgi ostetud energia sisaldab ka akusse laetud energiat; tarbimine inverteri järgi.`);
+  const laad = S('laad');
+  const tyhj = S('tyhj');
+  setText('akudets-note', laad > 0 && tyhj > 0
+    ? `${NF.d0.format(100 * S('laad', d.cheap) / laad)} % laadimisest odavaimas 30 % ajas, ${NF.d0.format(100 * S('tyhj', d.dear) / tyhj)} % tühjendamisest kalleimas 30 % ajas` : '');
+  if (!chartsOk()) return;
+  karnerChart('c-ost', d, {
+    title: 'Tarbitud ja ostetud kWh ning ostuhind hinnadetsiilides',
+    a: { key: 'tarb', label: 'Tarbitud', color: C.home },
+    b: { key: 'ost', label: 'Ostetud', color: C.grid },
+    lessColor: C.battery, priceLabel: 'Ostuhind',
+    moreText: 'lisaks ostetud, maksis', lessText: 'ostmata, väärtus',
+    money: p => fmtEur(p.eur),
+    footer: x => [`Vahe ${signed(x.ost - x.tarb, fmtKwh)} (${signed(x.ostEur - x.tarbEur, fmtEur)})`, `Aku laeti ${fmtKwh(x.laad)}, tühjenes ${fmtKwh(x.tyhj)}`]
   });
+  // Aku samades gruppides: laetud (ala) ja tühjendatud (joon), ostuhind katkendjoonena
+  const g = d.groups;
+  byId('c-akudets').setAttribute('aria-label', 'Aku laadimine ja tühjendamine hinnadetsiilides: ' + g.map(x => `D${x.nr} laeti ${fmtKwh(x.laad)}, tühjenes ${fmtKwh(x.tyhj)}`).join('; ') + '.');
+  const wide = byId('c-akudets').parentElement.clientWidth >= 520;
   upsert('c-akudets', {
-    type: 'bar',
-    plugins: [BAT_LABELS, POINT_LABELS],
+    type: 'line',
+    plugins: [UNIT_PLUGIN, POINT_LABELS, AXIS_ENDS],
     data: {
       labels: g.map(x => `D${x.nr}`),
       datasets: [
-        { label: 'Laeti', data: g.map(x => x.laad), backgroundColor: C.battery, stack: 'a', borderRadius: 3, maxBarThickness: 40 },
-        { label: 'Tühjenes', data: g.map(x => -x.tyhj), backgroundColor: C.past(C.battery), stack: 'a', borderRadius: 3, maxBarThickness: 40 }
+        { label: 'Laetud', data: g.map(x => x.laad), yAxisID: 'y', borderColor: C.battery, backgroundColor: C.alpha(C.battery, 0.22), fill: 'origin',
+          borderWidth: LINE_W, pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: C.battery, tension: 0 },
+        { label: 'Tühjendatud', data: g.map(x => x.tyhj), yAxisID: 'y', borderColor: C.past(C.battery), backgroundColor: hatch(C.past(C.battery)), fill: 'origin',
+          borderWidth: LINE_W, pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: C.past(C.battery), tension: 0 },
+        { label: 'Ostuhind', data: g.map(x => x.price), yAxisID: 'y2', borderColor: C.text, backgroundColor: C.text, borderDash: [5, 4], borderWidth: 1.5,
+          pointRadius: 3, pointHoverRadius: 5, pointBackgroundColor: C.text, fill: false, tension: 0 }
       ]
     },
     options: {
-      responsive: true, maintainAspectRatio: false, animation: barAnimation(30),
-      layout: { padding: { top: 16, bottom: 4 } },
+      responsive: true, maintainAspectRatio: false, animation: motion() ? { duration: 700 } : false,
+      layout: { padding: { top: PAD_TOP, bottom: 16 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
-        pointLabels: { items },
+        unitLabel: { text: 'kWh', right: 's/kWh' },
+        axisEnds: { left: wide ? '← odavaim 10 %' : '← odavaim', right: wide ? 'kalleim 10 % →' : 'kalleim →' },
+        pointLabels: { items: wide ? g.flatMap((x, i) => [
+          x.laad >= 1 ? { dataset: 0, index: i, text: NF.d0.format(x.laad), pos: 'top', muted: true } : null,
+          x.tyhj >= 1 ? { dataset: 1, index: i, text: NF.d0.format(x.tyhj), pos: 'top', muted: true } : null
+        ]).filter(Boolean) : [] },
         tooltip: tooltip({ callbacks: {
-          title: items2 => { const x = g[items2[0].dataIndex]; return `D${x.nr} · keskmine ${fmtCents(x.hind)}`; },
-          label: item => ` ${item.dataset.label}: ${fmtKwh(Math.abs(item.parsed.y))}`
+          title: items => `D${g[items[0].dataIndex].nr} · ostuhind ${fmtCents(g[items[0].dataIndex].price)}`,
+          label: item => (item.datasetIndex === 2 ? null : ` ${item.dataset.label}: ${fmtKwh(item.parsed.y)}`)
         } })
       },
       scales: {
-        x: axis({ stacked: true, grid: { display: false }, ticks: { color: C.muted, maxRotation: 0, autoSkip: false } }),
-        y: axis({ stacked: true, grace: '22%', ticks: { color: C.muted, padding: 6, maxTicksLimit: 7, callback: v => NF.d0.format(Math.abs(v)) } })
+        x: axis({ grid: { display: false }, ticks: { color: C.text, maxRotation: 0, autoSkip: false, font: { weight: '600' } } }),
+        y: axis({ beginAtZero: true, grace: '10%', ticks: { color: C.muted, padding: 6, maxTicksLimit: 6, callback: v => NF.d0.format(v) } }),
+        y2: axis({ position: 'right', beginAtZero: true, grace: '12%', grid: { drawOnChartArea: false, drawTicks: false },
+          ticks: { color: C.muted, padding: 6, maxTicksLimit: 6, callback: v => NF.d0.format(v) } })
       }
     }
+  });
+}
+
+function drawMyyk() {
+  const d = deciles(state.detsPeriod, 'mhind', ['pv']);
+  if (!d) {
+    cardNotice('section-myyk', state.months.some(m => m.days.length) && !state.months.some(m => m.days.some(r => Array.isArray(r.mhind)))
+      ? 'Müügihinna ajalugu pole veel (töövoog lisab selle).' : historyNotice());
+    return;
+  }
+  cardNotice('section-myyk', null);
+  const S = d.S;
+  const pv = S('pv');
+  const sold = S('myyk');
+  const hasSales = sold >= Math.max(1, 0.01 * pv);
+  setText('myyk-period', periodLabel(d));
+  const prodDear = `${NF.d0.format(pv > 0 ? 100 * S('pv', d.dear) / pv : 0)} %`;
+  const prodCheap = `${NF.d0.format(pv > 0 ? 100 * S('pv', d.cheap) / pv : 0)} %`;
+  const atProd = pv > 0 ? 100 * S('pvEur') / pv : null;
+  if (hasSales) {
+    stat('myyk-dear', 100 * S('myyk', d.dear) / sold, '%', `müügist langes kõige kõrgema hinnaga 30 % aega, tootmisest ${prodDear}`);
+    stat('myyk-cheap', 100 * S('myyk', d.cheap) / sold, '%', `müügist langes kõige odavamasse 30 % aega, tootmisest ${prodCheap}`);
+    stat('myyk-price', 100 * S('myykEur') / sold, 's/kWh', `keskmine müügihind (inverter), tootmise hetkel müües ${fmtCents(atProd)}`, 1);
+    stat('myyk-gain', S('myykEur') - S('pvEur'), '€', `rohkem teenitud: müük ${fmtEur(S('myykEur'))}, tootmise hetkel müües oleks teeninud ${fmtEur(S('pvEur'))}`);
+  } else {   // maja kasutab päikese ise ära: Kärneri müügiplaatide asemel tootmise ajastus
+    stat('myyk-dear', pv > 0 ? 100 * S('pv', d.dear) / pv : null, '%', `tootmisest langes kõige kõrgema hinnaga 30 % aega (võrku müüki praktiliselt pole: ${fmtKwh(sold)})`);
+    stat('myyk-cheap', pv > 0 ? 100 * S('pv', d.cheap) / pv : null, '%', 'tootmisest langes kõige odavamasse 30 % aega');
+    stat('myyk-price', atProd, 's/kWh', 'keskmine müügihind tootmise hetkel – nii palju oleks päikeseenergia võrku müües toonud', 1);
+    stat('myyk-gain', S('pvEur'), '€', 'toodang tootmise hetke müügihinnaga; maja kasutas selle ise ära (päikese kasu: vt kasu jaotus)');
+  }
+  setText('myyk-foot', `Toodetud ${fmtKwh(pv)}, müüdud ${fmtKwh(sold)} (inverteri järgi). Siin on grupid järjestatud müügihinna järgi (börsihind ilma KM-ta − müügitasu); ` +
+    'müüdud energia sisaldaks ka akust müüdud energiat.');
+  if (!chartsOk()) return;
+  karnerChart('c-myyk', d, {
+    title: 'Toodetud ja müüdud kWh ning müügihind hinnadetsiilides',
+    a: { key: 'pv', label: 'Toodetud', color: C.solar },
+    b: { key: 'myyk', label: 'Müüdud', color: C.grid },
+    lessColor: C.solar, priceLabel: 'Müügihind',
+    moreText: 'lisaks müüdud, teenis', lessText: 'müümata, väärtus',
+    money: p => fmtEur(p.eur),
+    footer: x => [`Vahe ${signed(x.myyk - x.pv, fmtKwh)} (${signed(x.myykEur - x.pvEur, fmtEur)})`]
   });
 }
 
@@ -978,7 +1156,7 @@ function drawKaart() {
   }
 }
 
-const DRAW = { kasu: drawKasu, kuud: drawKuud, dets: drawDets, aku: drawAku, kaart: drawKaart };
+const DRAW = { kasu: drawKasu, kuud: drawKuud, dets: drawDets, ost: drawOst, myyk: drawMyyk, aku: drawAku, kaart: drawKaart };
 
 function drawSection(id) {
   if (!C || !state.loadedAt || !DRAW[id]) return;
@@ -1005,10 +1183,10 @@ function setupResize() {
     timer = setTimeout(() => {
       const saved = state.instant;
       state.instant = true;
-      try { for (const id of ['kaart', 'dets']) if (state.drawn.has(id)) drawSection(id); } finally { state.instant = saved; }
+      try { for (const id of ['kaart', 'ost', 'myyk']) if (state.drawn.has(id)) drawSection(id); } finally { state.instant = saved; }
     }, 150);
   });
-  for (const id of ['section-kaart', 'section-dets']) observer.observe(byId(id));
+  for (const id of ['section-kaart', 'section-ost', 'section-myyk']) observer.observe(byId(id));
 }
 
 function setupReveal() {
