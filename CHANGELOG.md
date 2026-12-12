@@ -4,6 +4,29 @@ See fail kirjeldab rakenduse `index.html` versioonimuudatusi, arhitektuurilisi k
 
 ---
 
+## analuus.html [1.0.0] ja töövoog — 2026-12-12 · analüüsileht: päike vs aku, hinnadetsiilid, kellaaja kaardid
+
+- **Uus leht `analuus.html` („Analüüs“, neljas leht menüüs):** täiendav vaade Toomas Kärneri hinnadetsiili graafikutele.
+  - **Kasu jaotus** (Kogu aeg / 12 kuud / 30 päeva): tarbimise väärtus (`loadEur`) − päikese kasu (`pvEur`) − aku kasu
+    (`batteryGainEur`) + inverteri kaod = makstud võrgule (`importEur` − `exportEur`); plaadid ja kosk.
+  - **Kuude rahavoog:** makstud + päikese kasu + aku kasu kuus, poolik kuu heledam, tabelivaade.
+  - **Hinnadetsiilid** (Kärneri meetod: iga kuu veerandtunnid lõpphinna järgi kümneks võrdseks grupiks; Kõik kuud või üks kuu):
+    ostude osa odavaimas/kalleimas 30 % ajas vs tarbimine, keskmine ostuhind arvesti järgi vs tarbimise hetkel, väiksem kulu;
+    tarbitud vs ostetud kWh (vahe alana) ja aku laadimine/tühjendamine samades gruppides.
+  - **Aku laadimine ja kaod** kuude kaupa: laadimise hind → tühjendatud kWh väärtus, kaod kWh ja %, tabelivaade.
+  - **Kellaaja kaardid** (lõuend, tooltip): tarbimine kuu × kellatund; ost − tarbimine või lõpphind päev × kellatund (42 päeva).
+- **Töövoog `uuenda-hinnad.yml` samm 5c (`update_analysis`):** uus 15-min ajalugu `analuus/AAAA-KK.json` (üks fail kuu
+  kohta; lõpphind, Estfeedi ost, inverteri tarbimine, päike, aku). Eilne päev `paike.json`-ist, varasemad päikesepargi
+  kasutuselevõtust alates Solarmanist + Eleringi hindadest + Estfeedist, 10 päeva käivituse kohta (esimene täitmine ~10 h).
+  Lukustussammud avavad/lukustavad ka `analuus/*.json` (`shopt -s nullglob`), salvestussamm lisab kausta `analuus`. Analüüsi
+  viga ei takista hindade ega päevakokkuvõtete uuendamist.
+- **Menüü:** link „Analüüs“ kõigil lehtedel; alla 480 px laiusel väiksemad vahed (`css/common.css`), et neli linki mahuksid.
+  `?v=20261212a`: `css/common.css` (kõik lehed), `css/analuus.css`, `js/analuus.js`. `robots.txt`: `Disallow: /analuus/`.
+- **Kontroll:** töövoo samm kohapeal ajalooandmetega (Solarman/Estfeed/Elering asendatud git'i ajaloo kaadrite ja ridadega,
+  22 järjestikust käivitust: täitmine 10 päeva kaupa, siis muutusteta käivitused ei kirjuta faile); lõpphind klapib
+  `paevad.json`-i `importEur`-iga ±0,03 %. Leht Chrome 1280 ja 390 px, hele ja tume teema: skriptivigu pole; 1.11.–11.12.2026
+  detsiilid samad mis Pythoni arvutuses.
+
 ## graafikud.html [1.8.0] — 2026-11-22 · ostetud ja tarbitud kWh hind
 
 - Kuude kaardi hinnagraafik „Ostetud kWh keskmine hind“ → **„Ostetud ja tarbitud kWh hind“**: kaks joont, mõlemas samad arve

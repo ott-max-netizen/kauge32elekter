@@ -1,0 +1,91 @@
+/* ==========================================================================
+   Kauge 32 analüüs (analuus.html) — ainult lehe paigutus ja lehepõhised komponendid.
+   Tokenid, klaaskaart, bento-alus, plaadid, lülitid, tabelid ja legend on failis css/common.css ja neid siin ei korrata.
+   NB! Pärast muutmist suurenda analuus.html-is lingi ?v= väärtust.
+   ========================================================================== */
+
+/* ---------- 1. Bento: kõik kaardid täislaiuses (telefonis üks veerg DOM-järjekorras) ---------- */
+@media (min-width: 640px) {
+  #section-kasu { grid-area: kasu; }   #section-kuud { grid-area: kuud; }   #section-dets { grid-area: dets; }
+  #section-aku { grid-area: aku; }     #section-kaart { grid-area: kaart; }
+  .layout { grid-template-areas:
+    "kasu kasu kasu kasu kasu kasu"
+    "kuud kuud kuud kuud kuud kuud"
+    "dets dets dets dets dets dets"
+    "aku aku aku aku aku aku"
+    "kaart kaart kaart kaart kaart kaart"; }
+}
+@media (min-width: 1024px) {
+  .layout { grid-template-areas:
+    "kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu kasu"
+    "kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud kuud"
+    "dets dets dets dets dets dets dets dets dets dets dets dets"
+    "aku aku aku aku aku aku aku aku aku aku aku aku"
+    "kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart kaart"; }
+}
+
+/* ---------- 2. Kaardi juhtnupud (lüliti vasakul, vihje paremal) ---------- */
+.card__controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
+#kasu-note:empty, #kuud-note:empty, #dets-note:empty, #heat-note:empty, #akudets-note:empty { display: none; }
+
+/* ---------- 3. Graafiku kast: kõrgus on siin, Chart.js täidab selle (maintainAspectRatio: false) ---------- */
+.chart-box { position: relative; width: 100%; height: 240px; }
+.chart-box > canvas { display: block; }
+.chart-box--tall { height: 280px; }
+.chart-box--waterfall { height: 200px; }
+@media (min-width: 1024px) {
+  .chart-box { height: 260px; }
+  .chart-box--tall { height: 320px; }
+  .chart-box--waterfall { height: 210px; }
+}
+.chart-box__fallback { margin: 0; padding: var(--s4) 0; font-size: var(--fs-small); color: var(--muted); }
+
+/* ---------- 4. Legendi värvid klassidega (CSP style-src 'self' ei luba HTML-i style-atribuute) ---------- */
+.swatch--solar { --swatch: var(--solar); }
+.swatch--grid { --swatch: var(--grid); }
+.swatch--home { --swatch: var(--home); }
+.swatch--battery { --swatch: var(--battery); }
+.legend__swatch--line { height: 3px; }
+.legend__swatch--hatch {   /* „vähem ostetud“: viirutus nagu graafikul */
+  background: repeating-linear-gradient(135deg, var(--swatch, var(--muted)) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px var(--swatch, var(--muted));
+}
+
+/* ---------- 5. Detsiilide kokkuvõte graafiku all ja aku alampealkiri ---------- */
+.dets-ann { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s2) var(--s4); }
+.dets-ann__item { margin: 0; padding-left: var(--s2); border-left: 3px solid var(--battery); font-size: var(--fs-small); line-height: 1.45; color: var(--text); }
+.dets-ann__item:empty { display: none; }
+.dets-ann__item strong { font-variant-numeric: tabular-nums; }
+.dets-sub { margin-top: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
+
+/* ---------- 6. Kahe rühmaga kaart (kellaaja kaardid): kitsal üksteise all, laial (≥ 900 px sisu) kõrvuti ---------- */
+.card__charts { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.card__group { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.card__subhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s3); min-width: 0; }
+.card__group + .card__group > .card__subhead { margin-top: var(--s1); padding-top: var(--s3); border-top: 1px solid var(--hairline); }
+.card__subtitle { margin: 0; font-size: var(--fs-secondary); font-weight: 700; line-height: 1.25; color: var(--text); }
+@container (min-width: 900px) {
+  .card__charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s5); align-items: start; }
+  .card__group + .card__group > .card__subhead { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+
+/* ---------- 7. Soojuskaart (lõuend + tooltip; kõrgus tuleb ridade arvust) ---------- */
+.heat { position: relative; width: 100%; min-height: 120px; }
+.heat > canvas { display: block; width: 100%; touch-action: pan-y; }
+.heat > .tooltip { pointer-events: none; white-space: nowrap; }
+.heat__empty { margin: 0; padding: var(--s4) 0; font-size: var(--fs-small); color: var(--muted); }
+
+/* ---------- 8. Plaatide numbrid: tabelnumbrid loendamise ajal ---------- */
+.stat__value[data-count] { font-variant-numeric: tabular-nums; }
+
+/* ---------- 9. Kaardi ilmumine vaatesse (IntersectionObserver lisab .is-visible); graafik joonistub samal hetkel ---------- */
+.reveal { opacity: 0; transform: translateY(12px); transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.reveal.is-visible { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+@media print {
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .card__controls fieldset { display: none; }
+  .table-view { display: block; }
+}

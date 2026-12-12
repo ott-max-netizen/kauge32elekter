@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<!-- Turvapoliitika (README „Turvalisus“): skriptid ainult failidest samalt saidilt (lehesiseseid ei käivitata), HTML-i
+     stringist kirjutamine keelatud (Trusted Types), vormi ei saa saata, raame/workereid pole; välised päringud ainult külastuste loendurisse. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://kauge32.goatcounter.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; media-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1018" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Kauge 32 analüüs</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/common.css?v=20261212a">
+<!-- Lukk (parooliga kaitse, README „Parooliga kaitse“): ilma defer'ita, et globaal Lukk oleks lehe skriptile olemas ja .app peituks enne esimest joonistamist -->
+<script src="js/lukk.js?v=20261109j"></script>
+<!-- Külastuste loendus (GoatCounter, küpsisteta; README „Külastuste statistika“). Skript on repo sees, sest CSP lubab ainult
+     sama saidi skripte; loendus läheb sendBeacon-iga (connect-src). Saadetakse lehe nimi, ekraani laius ja tulek, mitte andmeid. -->
+<script data-goatcounter="https://kauge32.goatcounter.com/count" data-goatcounter-settings='{"no_events":true,"path":"/analuus.html","title":"Analüüs"}' async src="js/vendor/goatcounter-count.js?v=c031008-k32c"></script>
+<link rel="stylesheet" href="css/analuus.css?v=20261212a">
+<!-- Raamimise kaitse ja teema enne esimest joonistamist (ilma defer'ita) -->
+<script src="js/teema.js?v=20261103b"></script>
+<!-- Chart.js 4.5.1 (globaal Chart): defer, init() käivitub DOMContentLoaded-il, mil teek on juba täidetud -->
+<script src="js/vendor/chart.umd.min.js?v=4.5.1" defer></script>
+</head>
+<body>
+<!-- Lukk (js/lukk.js): parooliga kaitstud andmefailide avamisvaade; nähtav ainult siis, kui lehel on lukk.json -->
+<div id="lukk" class="lukk" role="dialog" aria-modal="true" aria-labelledby="lukk-pealkiri" hidden>
+  <form class="lukk__card" id="lukk-form" method="post" novalidate>
+    <!-- Paroolihalduri jaoks: ühistu parool salvestatakse kasutajanimega „Kauge 32“ (väli on nähtamatu ja seda ei saadeta kuhugi) -->
+    <input type="text" autocomplete="username" value="Kauge 32" tabindex="-1" aria-hidden="true" hidden>
+    <p class="lukk__brand"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-bolt"></use></svg>Kauge 32</p>
+    <h2 id="lukk-pealkiri" class="lukk__title">Leht on parooliga kaitstud</h2>
+    <p id="lukk-tekst" class="lukk__text">Sisesta ühistu parool, et näha maja elektri- ja päikeseandmeid.</p>
+    <div class="lukk__field">
+      <label for="lukk-parool">Parool</label>
+      <input id="lukk-parool" type="password" maxlength="256" autocomplete="current-password" spellcheck="false" autocapitalize="off" required>
+    </div>
+    <label class="lukk__check" for="lukk-pea-meeles"><input id="lukk-pea-meeles" name="peaMeeles" type="checkbox"> Jäta meelde selles seadmes</label>
+    <p id="lukk-viga" class="notice notice--error" role="alert" hidden></p>
+    <button type="submit" class="btn lukk__btn" id="lukk-ava">Ava</button>
+    <p class="lukk__hint">Parooli ei saadeta kuhugi: andmed on serveris krüpteeritud ja avatakse ainult selles brauseris. Märkimata unustatakse võti vahelehe sulgemisel.</p>
+  </form>
+</div>
+<div class="app">
+  <header class="app-header">
+    <div class="brand">
+      <h1 class="app-title">Kauge 32 analüüs</h1>
+      <p id="status" class="status" role="status" aria-live="polite" data-testid="status"></p>
+    </div>
+    <nav class="site-nav" aria-label="Lehed">
+      <a class="site-nav__link" href="index.html">Elektriinfo</a>
+      <a class="site-nav__link" href="energy-dashboard.html">Energia</a>
+      <a class="site-nav__link" href="graafikud.html">Graafikud</a>
+      <a class="site-nav__link" href="analuus.html" aria-current="page">Analüüs</a>
+    </nav>
+    <div class="header-actions">
+      <button type="button" id="theme-toggle" class="icon-btn" aria-label="Teema: automaatne" title="Teema: automaatne"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-contrast"></use></svg></button>
+    </div>
+  </header>
+
+  <noscript><p class="notice">Analüüsi kuvamiseks peab brauseris olema JavaScript lubatud.</p></noscript>
+
+  <!-- Uus versioon (js/common.js jaotis 10, README „Lehe automaatne uuendus“): tühi elav ala, riba luuakse skriptist -->
+  <div id="uuendus" class="uuendus" role="status" aria-live="polite"></div>
+
+  <!-- DOM-järjekord = telefoni järjekord = fookuse järjekord. Iga kaart joonistub, kui jõuab vaatesse (.reveal). -->
+  <main class="layout" id="layout">
+
+    <!-- 1. Kasu jaotus: tarbimise väärtus → päike ja aku → makstud võrgule (paevad.json) -->
+    <section class="card reveal" id="section-kasu" aria-labelledby="h-kasu" data-chart="kasu">
+      <div class="card__head">
+        <h2 id="h-kasu" class="card__title"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-sum"></use></svg>Kasu jaotus: päike ja aku</h2>
+        <span class="card__hint" id="kasu-hint">inverter, lõpphinnaga</span>
+      </div>
+      <div class="card__controls">
+        <fieldset class="segmented segmented--small" id="kasu-range">
+          <legend class="visually-hidden">Periood</legend>
+          <input type="radio" name="kasu-range" id="kasu-all" value="0" checked><label for="kasu-all">Kogu aeg</label>
+          <input type="radio" name="kasu-range" id="kasu-365" value="365"><label for="kasu-365">12 kuud</label>
+          <input type="radio" name="kasu-range" id="kasu-30" value="30"><label for="kasu-30">30 päeva</label>
+        </fieldset>
+        <p class="card__hint" id="kasu-note"></p>
+      </div>
+      <div class="stats stats--4" id="kasu-stats">
+        <div class="stat"><p class="stat__label">Tarbimise väärtus</p><p class="stat__value" id="kpi-value">—</p><p class="stat__time" id="kpi-value-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Makstud võrgule</p><p class="stat__value" id="kpi-paid">—</p><p class="stat__time" id="kpi-paid-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Päikese kasu</p><p class="stat__value" id="kpi-solar">—</p><p class="stat__time" id="kpi-solar-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Aku kasu</p><p class="stat__value" id="kpi-battery">—</p><p class="stat__time" id="kpi-battery-sub">&nbsp;</p></div>
+      </div>
+      <div class="chart-box chart-box--waterfall"><canvas id="c-kosk" role="img" aria-label="Tarbimise väärtusest makstud summani"></canvas></div>
+      <p class="card__foot">Tarbimise väärtus: maja tarbimine iga veerandtunni lõpphinnaga, nagu oleks kõik ostetud võrgust tarbimise hetkel.
+        Päikese kasu: päike otse majja lõpphinnaga, akusse ja võrku müügihinnaga. Aku kasu: tühjendatud energia lõpphinnaga miinus
+        laadimise kulu (laoarvestus, kaod sees). Inverteri kaod: osteti või toodeti, aga ei jõudnud tarbimisse ega akusse.</p>
+    </section>
+
+    <!-- 2. Kuude rahavoog: makstud + päikese kasu + aku kasu (paevad.json) -->
+    <section class="card reveal" id="section-kuud" aria-labelledby="h-kuud" data-chart="kuud">
+      <div class="card__head">
+        <h2 id="h-kuud" class="card__title"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-calendar"></use></svg>Kuude rahavoog</h2>
+        <span class="card__hint">tulba kõrgus ≈ tarbimise väärtus</span>
+      </div>
+      <p class="card__hint" id="kuud-note"></p>
+      <div class="chart-box chart-box--tall"><canvas id="c-kuud" role="img" aria-label="Kuude rahavoo graafik"></canvas></div>
+      <div class="legend" aria-hidden="true">
+        <span class="legend__item"><span class="legend__swatch swatch--grid"></span>makstud võrgule</span>
+        <span class="legend__item"><span class="legend__swatch swatch--solar"></span>päikese kasu</span>
+        <span class="legend__item"><span class="legend__swatch swatch--battery"></span>aku kasu</span>
+        <span class="legend__item"><span class="legend__swatch legend__swatch--past swatch--grid"></span>poolik kuu</span>
+      </div>
+      <details class="table-view" id="kuud-table">
+        <summary><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-table"></use></svg>Tabelivaade (kuu kaupa)<span class="table-view__hint" aria-hidden="true">keri →</span><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-chevron-down"></use></svg></summary>
+        <div class="table-scroll"><table class="data-table">
+          <thead><tr><th scope="col">Kuu</th><th scope="col">Tarbitud kWh</th><th scope="col">Päike kWh</th><th scope="col">Ostetud kWh</th><th scope="col">Tarbimise väärtus €</th><th scope="col">Makstud €</th><th scope="col">Päike €</th><th scope="col">Aku €</th><th scope="col">Inverteri kaod €</th><th scope="col">Maja maksis s/kWh</th></tr></thead>
+          <tbody id="kuud-tbody"></tbody>
+          <tfoot id="kuud-tfoot"></tfoot>
+        </table></div>
+      </details>
+    </section>
+
+    <!-- 3. Hinnadetsiilid (Kärneri meetod): tarbitud ja ostetud kWh hinnagruppides (analuus/AAAA-KK.json) -->
+    <section class="card reveal" id="section-dets" aria-labelledby="h-dets" data-chart="dets">
+      <div class="card__head">
+        <h2 id="h-dets" class="card__title"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-bolt"></use></svg>Millal maja ostis: hinnadetsiilid</h2>
+        <span class="card__hint">D1 odavaim 10 % ajast … D10 kalleim</span>
+      </div>
+      <div class="card__controls">
+        <fieldset class="segmented segmented--small" id="dets-period">
+          <legend class="visually-hidden">Periood</legend>
+          <!-- Valikud luuakse skriptist olemasolevate kuude järgi (Kõik kuud + iga kuu) -->
+        </fieldset>
+        <p class="card__hint" id="dets-note"></p>
+      </div>
+      <div class="stats stats--4" id="dets-stats">
+        <div class="stat"><p class="stat__label">Ost odavaimas 30 % ajas</p><p class="stat__value" id="dets-cheap">—</p><p class="stat__time" id="dets-cheap-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Ost kalleimas 30 % ajas</p><p class="stat__value" id="dets-dear">—</p><p class="stat__time" id="dets-dear-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Keskmine ostuhind</p><p class="stat__value" id="dets-price">—</p><p class="stat__time" id="dets-price-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Väiksem kulu</p><p class="stat__value" id="dets-gain">—</p><p class="stat__time" id="dets-gain-sub">&nbsp;</p></div>
+      </div>
+      <div class="chart-box chart-box--tall"><canvas id="c-dets" role="img" aria-label="Tarbitud ja ostetud kWh hinnadetsiilides"></canvas></div>
+      <div class="legend" aria-hidden="true">
+        <span class="legend__item"><span class="legend__swatch swatch--home legend__swatch--line"></span>tarbitud (inverter)</span>
+        <span class="legend__item"><span class="legend__swatch swatch--grid legend__swatch--line"></span>ostetud (arvesti)</span>
+        <span class="legend__item"><span class="legend__swatch legend__swatch--past swatch--battery"></span>rohkem ostetud (laeti akusse)</span>
+        <span class="legend__item"><span class="legend__swatch legend__swatch--hatch swatch--battery"></span>vähem ostetud (aku kattis)</span>
+      </div>
+      <div class="dets-ann" id="dets-ann">
+        <p class="dets-ann__item" id="dets-more"></p>
+        <p class="dets-ann__item" id="dets-less"></p>
+      </div>
+      <div class="card__subhead dets-sub">
+        <h3 class="card__subtitle" id="h-akudets">Millal aku laadis ja tühjenes</h3>
+        <span class="card__hint" id="akudets-note"></span>
+      </div>
+      <div class="chart-box"><canvas id="c-akudets" role="img" aria-label="Aku laadimine ja tühjendamine hinnadetsiilides"></canvas></div>
+      <div class="legend" aria-hidden="true">
+        <span class="legend__item"><span class="legend__swatch swatch--battery"></span>laetud (üles)</span>
+        <span class="legend__item"><span class="legend__swatch legend__swatch--past swatch--battery"></span>tühjendatud majja (alla)</span>
+      </div>
+    </section>
+
+    <!-- 4. Aku laadimine ja kaod kuude kaupa (paevad.json) -->
+    <section class="card reveal" id="section-aku" aria-labelledby="h-aku" data-chart="aku">
+      <div class="card__head">
+        <h2 id="h-aku" class="card__title"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-battery"></use></svg>Aku laadimine ja kaod</h2>
+        <span class="card__hint">inverter, kuude kaupa</span>
+      </div>
+      <div class="stats stats--4" id="aku-stats">
+        <div class="stat"><p class="stat__label">Laetud / tühjendatud</p><p class="stat__value" id="aku-flow">—</p><p class="stat__time" id="aku-flow-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Aku kaod</p><p class="stat__value" id="aku-loss">—</p><p class="stat__time" id="aku-loss-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Hinnavahe</p><p class="stat__value" id="aku-spread">—</p><p class="stat__time" id="aku-spread-sub">&nbsp;</p></div>
+        <div class="stat"><p class="stat__label">Aku kasu</p><p class="stat__value" id="aku-gain">—</p><p class="stat__time" id="aku-gain-sub">&nbsp;</p></div>
+      </div>
+      <div class="chart-box"><canvas id="c-aku" role="img" aria-label="Aku laadimise hind ja tühjendamise väärtus kuude kaupa"></canvas></div>
+      <div class="legend" aria-hidden="true">
+        <span class="legend__item"><span class="legend__swatch legend__swatch--past swatch--battery"></span>laadimise keskmine hind</span>
+        <span class="legend__item"><span class="legend__swatch swatch--battery"></span>tühjendatud kWh keskmine väärtus</span>
+      </div>
+      <details class="table-view" id="aku-table">
+        <summary><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-table"></use></svg>Tabelivaade (kuu kaupa)<span class="table-view__hint" aria-hidden="true">keri →</span><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-chevron-down"></use></svg></summary>
+        <div class="table-scroll"><table class="data-table">
+          <thead><tr><th scope="col">Kuu</th><th scope="col">Laetud kWh</th><th scope="col">Tühjendatud kWh</th><th scope="col">Laetuse muutus kWh</th><th scope="col">Kaod kWh</th><th scope="col">Kaod %</th><th scope="col">Tsükleid</th><th scope="col">Laadimine s/kWh</th><th scope="col">Tühjendamine s/kWh</th><th scope="col">Aku kasu €</th></tr></thead>
+          <tbody id="aku-tbody"></tbody>
+          <tfoot id="aku-tfoot"></tfoot>
+        </table></div>
+      </details>
+      <p class="card__foot">Kaod = laetud − tühjendatud − laetuse muutus (aku mahutavus energialehe seadetest). Suvel laeti akut peamiselt päikesest
+        (hinnatud müügihinnaga), sügisest ja talvel võrgust odavatel tundidel.</p>
+    </section>
+
+    <!-- 5. Soojuskaardid kellaaja järgi (analuus/AAAA-KK.json) -->
+    <section class="card reveal" id="section-kaart" aria-labelledby="h-kaart" data-chart="kaart">
+      <div class="card__head">
+        <h2 id="h-kaart" class="card__title"><svg class="icon" aria-hidden="true" focusable="false"><use href="img/icons.svg?v=20261023#i-clock"></use></svg>Kellaaja järgi</h2>
+        <span class="card__hint">tunni keskmine</span>
+      </div>
+      <div class="card__charts">
+        <div class="card__group">
+          <div class="card__subhead">
+            <h3 class="card__subtitle" id="h-heat-tarb">Maja tarbimine kuu ja kellaaja järgi</h3>
+            <span class="card__hint">kW (inverter)</span>
+          </div>
+          <div class="heat" id="heat-tarb" role="img" aria-label="Maja tarbimine kuu ja kellaaja järgi"></div>
+        </div>
+        <div class="card__group">
+          <div class="card__subhead">
+            <h3 class="card__subtitle" id="h-heat-shift">Ost võrgust miinus tarbimine</h3>
+            <span class="card__hint" id="heat-shift-hint">kW, viimased päevad</span>
+          </div>
+          <div class="card__controls">
+            <fieldset class="segmented segmented--small" id="heat-metric">
+              <legend class="visually-hidden">Näitaja</legend>
+              <input type="radio" name="heat-metric" id="heat-shift" value="nihe" checked><label for="heat-shift">Ost − tarbimine</label>
+              <input type="radio" name="heat-metric" id="heat-price" value="hind"><label for="heat-price">Lõpphind</label>
+            </fieldset>
+            <p class="card__hint" id="heat-note"></p>
+          </div>
+          <div class="heat" id="heat-day" role="img" aria-label="Ost võrgust miinus tarbimine päeva ja kellaaja järgi"></div>
+        </div>
+      </div>
+      <p class="card__foot">Ost − tarbimine: pluss = osteti rohkem kui tarbiti (aku laeb võrgust), miinus = aku kattis osa tarbimisest. Lõpphinna
+        kaardiga võrreldes: kallitel tundidel peaks ost − tarbimine olema miinuses.</p>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p><strong>Andmed:</strong> kasu jaotus, kuude rahavoog ja aku — inverteri päevakokkuvõtted (paevad.json; eurod lõpphinnaga, kuutasud pole sees);
+      hinnadetsiilid ja kellaaja kaardid — 15-min ajalugu (analuus/AAAA-KK.json: lõpphind, ost võrgust Elering Estfeedi arvesti järgi, maja tarbimine,
+      päike ja aku inverteri järgi). Lõpphind = börsihind + müüja marginaal + võrgutasu (päeva- või öötariif) + taastuvenergia- ja varustuskindluse tasu +
+      aktsiis + tasakaalustamisvõimsuse kulu, kogu summale käibemaks, sel ajal kehtinud tasudega. Hinnadetsiilid Toomas Kärneri meetodil: iga kuu
+      veerandtunnid järjestatakse lõpphinna järgi ja jagatakse kümneks võrdse ajaga grupiks; arvesse lähevad veerandtunnid, kus on nii hind,
+      arvesti kogus kui inverteri mõõtmine.</p>
+    <div class="app-footer__meta">
+      <p id="footer-version"></p>
+      <p>Külastusi loendatakse anonüümselt (GoatCounter), küpsiseid ei kasutata.</p>
+      <p id="lukk-lukusta-wrap" hidden><button type="button" class="link-btn" id="lukk-lukusta">Lukusta leht</button></p>
+    </div>
+  </footer>
+</div>
+
+<!-- Lehe seaded (README „Seadete muutmine“). Plokk ei käivitu (type="text/plain"): js/analuus.js loeb selle ilma eval-ita
+     (readPageConfig, js/common.js). Lubatud on ainult väärtused: numbrid, "tekst", true/false/null, { } ja [ ]. -->
+<script type="text/plain" id="lehe-config">
+/* ==========================================================================
+   1. CONFIG — failid ja perioodid
+   ========================================================================== */
+const CONFIG = {
+  paevadeFail: "paevad.json",   // inverteri päevakokkuvõtted (kasu jaotus, kuud, aku)
+  analuusiKaust: "analuus",     // 15-min ajaloo kuufailid AAAA-KK.json (hinnadetsiilid, kellaaja kaardid; töövoog uuenda-hinnad.yml)
+  akuMahtKwh: 100,              // aku kasutatav mahutavus kaodude arvutamiseks (eelistatakse paevad.json meta.batteryKwh-i)
+  kaardiPaevi: 42,              // päev × kellaaeg kaardi periood, päeva (lõppenud päevad)
+  uuendusMinutites: 60          // vahelehele naastes laaditakse andmed uuesti, kui need on sellest vanemad
+};
+</script>
+<!-- Mõlema lehe ühine skriptikood (aeg, vormindamine, DOM-abi, graafikute ühisosa); peab laadima enne põhiskripti -->
+<script src="js/common.js?v=20261122a"></script>
+<script src="js/analuus.js?v=20261212a"></script>
+</body>
+</html>
