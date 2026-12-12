@@ -33,15 +33,17 @@ Elering API → GitHub Actions → hinnad.json → GitHub Pages → index.html b
 | `index.html` | **Elektriinfo**: börsihind, odavaim aeg, päikesekaart, maja lõpphind ja üldelekter (HTML ja JS) |
 | `energy-dashboard.html` | **Energia**: päikesepark, akupank, energiavoog, soovitus, „Täna kokku“ (kWh ja €; perioodid päevast aastani), päeva graafik (eile, täna, homme), päevade/kuude graafik ja „Trendid“ (kuud ja 12 kuu libisev keskmine) |
 | `graafikud.html` | **Graafikud**: animeeritud ülevaateleht (elektri hind koos tasude ja KM-ga, kust energia tuli, päike/maja/võrk päeva jooksul, aku, päevad, tarbimine kellaaja järgi 1 h või 15 min kaupa, maja üldelekter ning ostetud ja tarbitud kWh hind kuude kaupa), vt „Graafikud“ |
+| `analuus.html` | **Analüüs**: kasu jaotus (päike vs aku), kuude rahavoog, hinnadetsiilid (Toomas Kärneri meetod: millal maja ostis ja millal aku laadis/tühjenes), aku laadimine ja kaod kuude kaupa, kellaaja soojuskaardid; vt „Analüüs“ |
 | `css/common.css` | **ühine disainisüsteem** mõlemale lehele: tokenid (hele ja tume), klaaskaardid ja mesh-taust, bento-ruudustiku alus, komponendid, graafikuraam, olekud, print ja eelistuste varuvariandid |
-| `css/index.css`, `css/energy-dashboard.css`, `css/graafikud.css` | ainult lehe paigutus (`grid-template-areas`) ja lehepõhised komponendid |
+| `css/index.css`, `css/energy-dashboard.css`, `css/graafikud.css`, `css/analuus.css` | ainult lehe paigutus (`grid-template-areas`) ja lehepõhised komponendid |
 | `img/icons.svg` | piktogrammide sprite (`<symbol id="i-…">`), mida kasutavad mõlemad lehed |
-| `js/index.js`, `js/energy-dashboard.js`, `js/graafikud.js` | **lehtede põhiskriptid** (olek, andmete laadimine, arvutused, renderdamine); failides, sest turvapoliitika lubab ainult samalt saidilt laaditud skripte (vt „Turvalisus“). Lehe seaded (`CONFIG`) on HTML-is (vt „Seadete muutmine“) |
+| `js/index.js`, `js/energy-dashboard.js`, `js/graafikud.js`, `js/analuus.js` | **lehtede põhiskriptid** (olek, andmete laadimine, arvutused, renderdamine); failides, sest turvapoliitika lubab ainult samalt saidilt laaditud skripte (vt „Turvalisus“). Lehe seaded (`CONFIG`) on HTML-is (vt „Seadete muutmine“) |
 | `js/teema.js` | raamimise kaitse ja teema valik enne esimest joonistamist (kõigil lehtedel `<head>`-is) |
 | `js/common.js` | **mõlema lehe ühine skriptikood**: Tallinna aeg, vormindamine, hinnaarvutuste abifunktsioonid, DOM-abi ja graafikute ühisosa (Chart.js virn, tooltip, pluginad) ning lehe uue versiooni kontroll ja automaatne uuesti laadimine (vt „Lehe automaatne uuendus“); laaditakse enne lehe põhiskripti, lehepõhine kood (`CONFIG`, olek, renderdamine) jääb HTML-i |
 | `js/vendor/chart.umd.min.js` | Chart.js 4.5.1 (MIT, `js/vendor/CHART_LICENSE.md`); graafikud joonistatakse sellega, teek on repo sees, sest CSP lubab skripte ainult samalt saidilt |
 | `js/vendor/goatcounter-count.js` | GoatCounteri loendusskript (`count.js`, ISC, `js/vendor/GOATCOUNTER_LICENSE.md`): anonüümne külastuste statistika, vt „Külastuste statistika“ |
 | `hinnad.json`, `paike.json`, `paevad.json` | GitHub Actionsi kirjutatud andmefailid (`paevad.json`: inverteri päevakokkuvõtted kWh ja €); parooliga kaitstud lehel krüpteeritud ümbrikud |
+| `analuus/AAAA-KK.json` | töövoo kirjutatud 15-min ajalugu analüüsilehe jaoks, üks fail kuu kohta (vt „15-min ajalugu“); krüpteeritud nagu teised andmefailid |
 | `js/lukk.js`, `lukk.json`, `.github/scripts/lukk.py`, `.github/scripts/requirements-lukk.txt` | **parooliga kaitse**: brauseri avamisvaade ja dekrüpteerimine, lehe sool ja parooli kontrollväärtus, töövoogude krüpteerimisskript ja selle räsidega lukustatud sõltuvused (vt „Parooliga kaitse“) |
 | `robots.txt` | otsingumootorite robotitele: andme- ja abifailid on blokeeritud; HTML-lehtedel on `noindex, nofollow, noarchive` |
 | `package.json`, `package-lock.json` | ainult Firebase'i avaldamise tööriist `firebase-tools` lukustatud kaudsete sõltuvustega (vt „Turvalisus“); lehed neid ei kasuta |
@@ -51,8 +53,9 @@ CSS-i, `js/*.js`-i või sprite'i muutmisel suurenda HTML-i linkides `?v=` väär
 vahemälus 10 min); lahti olevad lehed märkavad uut `?v=` väärtust (ja muudetud `CONFIG`-it) ning laadivad end ise
 uuesti, vt „Lehe automaatne uuendus“.
 
-Kõigi kolme lehe päises on sama lehtede navigatsioon **Elektriinfo** / **Energia** / **Graafikud** (aktiivne leht on
-esile tõstetud); elektriinfo lehe päikesekaardil on lisaks link energialehele.
+Kõigi nelja lehe päises on sama lehtede navigatsioon **Elektriinfo** / **Energia** / **Graafikud** / **Analüüs** (aktiivne
+leht on esile tõstetud; alla 480 px laiusel väiksemate vahedega ja vajadusel kahel real); elektriinfo lehe päikesekaardil on
+lisaks link energialehele.
 
 ## Lehe automaatne uuendus
 
@@ -129,7 +132,7 @@ vahelehes või „Jäta meelde“ aegub), ise ei laadita ja riba näitab teksti 
   kontroll loevad seda sama regexiga).
 - Lehe skript on viimane `js/` skript, mis pole ühine (`js/common.js`, `js/lukk.js`, `js/teema.js`, `js/vendor/…`).
   `js/lukk.js`, `js/common.js` või lehe skripti ümbernimetamine jätab lahti olevad vanad vahelehed uuendusest pimedaks.
-- **`js/common.js`-i ja `js/lukk.js`-i muudatus proovi enne avaldamist kõigil kolmel lehel** (ka parooliga):
+- **`js/common.js`-i ja `js/lukk.js`-i muudatus proovi enne avaldamist kõigil neljal lehel** (ka parooliga):
   - `js/common.js`-i tipptaseme viga peatab ka uuenduse.
   - Lehe skripti viga ja `js/lukk.js`-i viga, mis jätab lehe tühjaks, parandab järgmine väljalase ise (tühja lehe
     varurežiim). Tühi leht: fail ei laadi, `Lukk.valmis()` lükatakse tagasi või leht on ≥ 2 min tühi ilma parooliaknata.
@@ -345,6 +348,41 @@ Energialehe kokkuvõtte perioodivaliku (eile, 7 päeva, kuud, aastad) andmed. Fa
   muutuvad (nt tasu muudeti), arvutatakse päevad Solarmanist järk-järgult uuesti; kuni selleni jääb vana kirje.
 - Kui hinda pole vähemalt 90 % kogusest, jäävad selle sarja eurod kirjest välja (leht näitab perioodi eurosid
   „—“, mitte liiga väikest summat). Päevakokkuvõtte viga ei takista `hinnad.json`-i uuendamist.
+
+## 15-min ajalugu (`analuus/AAAA-KK.json`)
+
+Analüüsilehe hinnadetsiilide ja kellaaja kaartide andmed. Faile kirjutab töövoog `uuenda-hinnad.yml` (samm 5c,
+`update_analysis`, sama käivitus mis `paevad.json`), üks fail kuu kohta: lõppenud kuu fail enam ei muutu, jooksva kuu oma
+uueneb, kui lisandub päev. Nii ei kasva git'i ajalugu iga käivitusega kogu ajaloo võrra (päev on ~3 kB, kuu ~90 kB, krüpteeritult
+~120 kB).
+
+```json
+{"success":true,"generatedAt":"2026-12-12T16:00:00Z","source":"Solarman (inverter, 15-min) + Elering (lõpphind, Estfeed ost võrgust)",
+ "data":{"kuu":"2026-11","days":[{"paev":"2026-11-01","n":96,
+   "hind":[18.42,"… n väärtust …"],"ost":[2.12,"…"],"tarb":[1.98,"…"],"pv":[0.0,"…"],"laad":[0.31,"…"],"tyhj":[0.0,"…"],
+   "kaadrid":96,"src":"solarman","v":1,"cfg":"aeacd889b482","complete":true}]}}
+```
+
+- Iga sarja `i`-s element on periood päeva algusest + `i` × 15 min (Tallinna päev; kellakeeramise päeval `n` = 92 või 100);
+  puuduv väärtus `null`.
+- `hind` = lõpphind s/kWh koos tasude ja KM-ga sel ajal kehtinud tasudega (`calc_final_cents_kwh`, sama mis `paevad.json`-i
+  eurodel; kuutasud pole sees); `ost` = ost võrgust kWh (Estfeed, liitumispunkti arvesti; ainult tunnise vastuse korral tund / 4);
+  `tarb`, `pv`, `laad`, `tyhj` = inverteri maja tarbimine, päikesetoodang, aku laadimine ja tühjendamine kWh (`frame_sample`,
+  nagu päevakokkuvõtetes).
+- `kaadrid` = inverteri kaadrite arv, `complete` = kõik kaadrid, hinnad ja Estfeedi kogused olemas. Leht arvestab ainult
+  veerandtunde, kus on hind, ost ja tarbimine.
+- **Eilne päev** arvutatakse `paike.json`-i kaadritest ja `hinnad.json`-i ridadest igal käivitusel uuesti, kuni see on täielik.
+  **Varasemad päevad** päikesepargi kasutuselevõtust (`index.html` `CONFIG.paike.kasutuselAlates`) alates laaditakse
+  Solarmani history-päringu, Eleringi hindade ja Estfeedi 15-min päringuga järk-järgult (`MAX_ANALUUS_PARING` = 10 päeva
+  käivituse kohta, uuemad enne; esimene täitmine juunist võtab ~20 käivitust ehk ~10 tundi). Päev, mille kohta pole kaadreid ega
+  Estfeedi koguseid, on `"noData": true`.
+- Poolik päev: `paike.json`-ist arvutatud päev, millest puudub kaadreid, laaditakse üks kord Solarmanist; puuduvad Estfeedi
+  kogused ja hinnad täidetakse `ANALUUS_KORDUS_PAEVI` (3) päeva jooksul jooksva kuu Estfeedi päringust ilma Solarmani uuesti
+  küsimata. Vanem poolik päev jääb nagu on.
+- `v` = `ANALUUS_VERSION`, `cfg` = sõrmejälg (tasude sõrmejälg + versioon): nende muutumisel arvutatakse päevad Solarmanist
+  järk-järgult uuesti. Analüüsi viga ei takista `hinnad.json`-i ega `paevad.json`-i uuendamist (hoiatus logis).
+- Krüpteerimine: samm „Ava krüpteeritud andmefailid“ avab ja „Lukusta andmefailid“ lukustab kõik `analuus/*.json` failid
+  (`shopt -s nullglob`: kui faile veel pole, jääb loend tühjaks); muutumata kuufail taastatakse baidi täpsusega.
 
 ## Mõõtmiste loogika: Estfeed vs inverter
 
@@ -795,10 +833,28 @@ väärtustele. **Vähendatud liikumise** eelistusega (`prefers-reduced-motion`) 
   objekti `DRAW` alla; `upsert()` loob või uuendab graafikut, `barAnimation()` / `lineAnimations()` annavad animatsiooni,
   `tooltip()` ja `axis()` ühise stiili, värvid tulevad tokenitest (`chartTokens`). Bento paigutus on `css/graafikud.css`-is.
 
+## Analüüs (`analuus.html`)
+
+Täiendav vaade Toomas Kärneri hinnadetsiili graafikutele (FB grupp „Sõltumatu energia tootmine, salvestamine ja juhtimine“):
+sama meetod Kauge 32 andmetel ja lisaks see, mida tema graafikud ei näita – kui palju kasust tuleb päikesest ja kui palju akust.
+Sama parool, disain ja animatsioonid nagu graafikute lehel; andmed `paevad.json`-ist ja `analuus/AAAA-KK.json`-ist.
+
+| Kaart | Andmed | Mida näitab |
+|---|---|---|
+| Kasu jaotus: päike ja aku | `paevad.json` | periood **Kogu aeg / 12 kuud / 30 päeva**. Plaadid ja kosk: **tarbimise väärtus** (maja tarbimine iga veerandtunni lõpphinnaga, `loadEur`) − **päikese kasu** (`pvEur`) − **aku kasu** (`batteryGainEur`, laoarvestus) + **inverteri kaod** = **makstud võrgule** (`importEur` − `exportEur`). Inverteri kaod = vahe, mis rahavoogudesse ei jõua (ostetud või toodetud, aga ei jõudnud tarbimisse ega akusse). Kärneri „väiksem kulu“ on päikese ja aku kasu summa |
+| Kuude rahavoog | `paevad.json` | tulp kuus: makstud + päikese kasu + aku kasu (kõrgus ≈ tarbimise väärtus, number tulba kohal); poolik kuu heledam; tabelivaade |
+| Millal maja ostis: hinnadetsiilid | `analuus/*.json` | **Kärneri meetod**: iga kuu veerandtunnid järjestatakse lõpphinna järgi ja jagatakse kümneks võrdse ajaga grupiks (D1 odavaim 10 %, D10 kalleim); periood „Kõik kuud“ või üks kuu. Plaadid: ostude osa odavaimas ja kalleimas 30 % ajas (võrreldes tarbimisega), keskmine ostuhind arvesti järgi vs tarbimise hetkel, väiksem kulu €. Graafik: tarbitud (inverter) ja ostetud (arvesti) kWh, vahe alana (rohkem ostetud = laeti akusse, viirutus = aku kattis). All aku laadimine (üles) ja tühjendamine (alla) samades gruppides – Kärneri teise graafiku (päikese müük) asemel, sest maja võrku peaaegu ei müü |
+| Aku laadimine ja kaod | `paevad.json` | laetud/tühjendatud kWh, kaod = laetud − tühjendatud − laetuse muutus (mahutavus `meta.batteryKwh`), hinnavahe (laadimise keskmine hind → tühjendatud kWh väärtus) kuude kaupa; tabelivaade |
+| Kellaaja järgi | `analuus/*.json` | soojuskaardid: maja tarbimine kuu × kellatund (kW) ning viimase `CONFIG.kaardiPaevi` (42) päeva ost võrgust miinus tarbimine või lõpphind päev × kellatund. Kaardid on lõuendil, tooltip näitab väärtusi |
+
+- Kuni 15-min ajalugu alles täitub, näitab leht detsiilide kaardil, mitu päeva on ootel; kaardid täienevad iga käivitusega.
+- Kuufailid laaditakse vahemälu kinnitusega (`cache: 'no-cache'`): lõppenud kuu fail tuleb brauseri vahemälust (304).
+- **Seaded:** `analuus.html` alguses `CONFIG` (failid, aku mahutavuse varuväärtus, päev × kellaaeg kaardi päevade arv).
+
 ## Parooliga kaitse
 
 GitHub Pages ei oska parooli küsida ja repo on avalik, seega ainus päriselt turvaline kaitse on
-**andmete krüpteerimine**: töövood kirjutavad `hinnad.json`, `paike.json` ja `paevad.json` repo'sse
+**andmete krüpteerimine**: töövood kirjutavad `hinnad.json`, `paike.json`, `paevad.json` ja `analuus/AAAA-KK.json` repo'sse
 krüpteeritult (AES-256-GCM; võti tuletatakse paroolist PBKDF2-HMAC-SHA256-ga, 600 000 iteratsiooni) ja
 brauser dekrüpteerib need WebCrypto-ga pärast parooli sisestamist. Parool ei jõua kunagi serverisse ega
 repo'sse: see on ainult GitHub Secretsis ja elanike peas. Ilma paroolita näeb külaline ainult avamisvaadet;

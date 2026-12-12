@@ -321,6 +321,11 @@ a { color: var(--focus); text-underline-offset: 2px; }
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 .site-nav__link[aria-current="page"] { background: var(--text); color: var(--plot); font-weight: 700; }
+/* Neli lehte: kitsal telefonil (< 480 px) väiksem külgvahe, et menüü mahuks ühele reale; veel kitsamal murdub see kahele */
+@media (max-width: 479px) {
+  .site-nav { flex-wrap: wrap; max-width: 100%; }
+  .site-nav__link { padding: 0 10px; }
+}
 
 .status { margin: 0; font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
 .status:empty { display: none; }

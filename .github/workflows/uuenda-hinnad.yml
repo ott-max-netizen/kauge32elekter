@@ -1,7 +1,7 @@
 # GitHub Actions töövoog: laadib Eleringist elektri börsihinnad ja Estfeedist
 # maja mõõtepunkti 15-minutilise tarbimise ning kuude kokkuvõtted ja salvestab
 # need faili hinnad.json. Lisaks arvutab see inverteri päevakokkuvõtted (kWh ja €)
-# faili paevad.json (energialehe perioodivalik). Leht loeb neid samast repost, nii et brauser ei tee
+# faili paevad.json (energialehe perioodivalik) ning analüüsilehe 15-min ajaloo kuufailid analuus/AAAA-KK.json. Leht loeb neid samast repost, nii et brauser ei tee
 # ühtegi välist päringut, API võtmed jäävad turvaliselt GitHub Secretsisse ja
 # CORS-piirang ei sega.
 #
@@ -115,7 +115,8 @@ jobs:
           LEHE_PAROOL: ${{ secrets.LEHE_PAROOL }}
           LEHE_PAROOL_VANA: ${{ secrets.LEHE_PAROOL_VANA }}
         # paike.json-i kirjutab teine töövoog (siin ainult loetakse eilse päeva kaadreid): kui see ei avane, jätkatakse ilma
-        run: '"$LUKK_PY" .github/scripts/lukk.py ava hinnad.json paevad.json --loe paike.json'
+        # analuus/AAAA-KK.json (analüüsilehe kuufailid, samm 5c): kõik olemasolevad; nullglob – kui neid veel pole, jääb loend tühjaks
+        run: 'shopt -s nullglob; "$LUKK_PY" .github/scripts/lukk.py ava hinnad.json paevad.json analuus/*.json --loe paike.json'
 
       - name: Lae, kontrolli ja filtreeri hinnad ning tarbimine
         env:
@@ -1749,6 +1750,203 @@ jobs:
           except Exception as e:  # päevakokkuvõtte viga ei tohi takistada hinnad.json-i uuendamist
               warn(f"Päevakokkuvõtteid ei õnnestunud uuendada: {e}")
 
+          # 5c. Analüüsilehe 15-min ajalugu (analuus/AAAA-KK.json, leht analuus.html): iga lõppenud Tallinna päeva veerandtunnid –
+          # lõpphind (s/kWh koos tasude ja KM-ga, sel ajal kehtinud tasudega: calc_final_cents_kwh), ost võrgust (Estfeed,
+          # liitumispunkti arvesti) ning inverteri maja tarbimine, päike, aku laadimine ja tühjendamine (kWh, frame_sample).
+          # Leht arvutab neist hinnadetsiilid ja kellaaja soojuskaardid. Üks fail kuu kohta: lõppenud kuu fail enam ei muutu
+          # (git'i ajalugu ei kasva iga käivitusega kogu ajaloo võrra), jooksva kuu oma uueneb, kui lisandub päev.
+          # Eilne päev arvutatakse paike.json-i kaadritest ja hinnad.json-i ridadest (hind ja Estfeedi kWh); puuduvad ja
+          # vananenud (v/cfg) päevad päikesepargi kasutuselevõtust (CONFIG.paike.kasutuselAlates) alates laetakse
+          # Solarmani history-päringu, Eleringi hindade ja Estfeedi 15-min päringuga järk-järgult (MAX_ANALUUS_PARING päeva
+          # käivituse kohta, uuemad enne). Poolik päev: paike.json-ist arvutatud päev, millest puudub kaadreid, laaditakse üks
+          # kord Solarmanist; puuduvad Estfeedi kogused täidetakse ANALUUS_KORDUS_PAEVI päeva jooksul jooksva kuu päringust
+          # (Solarmani uuesti küsimata). Vanem poolik päev jääb nagu on (leht arvestab ainult veerandtunde, kus kõik on olemas).
+          ANALUUS_DIR = "analuus"
+          ANALUUS_VERSION = 1         # päevakirje reeglite versioon; suurenda reeglite muutumisel (päevad arvutatakse uuesti)
+          MAX_ANALUUS_PARING = 10     # mitu päeva ühe käivitusega Solarmanist laetakse
+          ANALUUS_KORDUS_PAEVI = 3    # nii mitu päeva tagasi täidetakse puuduvad Estfeedi kogused uuesti
+          ANALUUS_SARJAD = ("hind", "ost", "tarb", "pv", "laad", "tyhj")
+
+          def quarter_kwh(kwh_map):
+              """Estfeedi kogused 15-min ridadeks {ts: kWh}; ainult tunnised kogused jagatakse neljaks (nagu hinnad.json-is)."""
+              if len(kwh_map) > 2 and all(ts % 3600 == 0 for ts in kwh_map):
+                  return {ts + q * SOLAR_FRAME_S: v / 4.0 for ts, v in kwh_map.items() for q in range(4)}
+              return dict(kwh_map)
+
+          def analysis_complete(rec):
+              n = rec.get("n") or 0
+              return n > 0 and rec.get("kaadrid") == n and all(
+                  isinstance(rec.get(k), list) and len(rec[k]) == n and all(v is not None for v in rec[k]) for k in ("hind", "ost"))
+
+          def analysis_day_record(day, frames, price_by_ts, kwh_by_ts, tariff_cfg, day_hash, src):
+              """Ühe Tallinna päeva veerandtunnid: iga sarja i-s element = periood päeva algusest + i × 15 min (kellakeeramise
+              päeval 92 või 100 perioodi); puuduv väärtus null. None, kui päeval pole kaadreid ega Estfeedi koguseid."""
+              d0 = datetime(day.year, day.month, day.day, tzinfo=TZ)
+              t0, t1 = int(d0.timestamp()), int((d0 + timedelta(days=1)).timestamp())
+              n = (t1 - t0) // SOLAR_FRAME_S
+              slots = {}
+              for f in frames:
+                  ts = f.get("dateTime") if isinstance(f, dict) else None
+                  if isinstance(ts, int) and t0 <= ts < t1:
+                      slots[(ts - t0) // SOLAR_FRAME_S] = f
+              ser = {k: [None] * n for k in ANALUUS_SARJAD}
+              h = SOLAR_FRAME_S / 3600.0
+              for i in range(n):
+                  ts = t0 + i * SOLAR_FRAME_S
+                  spot = price_by_ts.get(ts, price_by_ts.get(ts - ts % 3600))
+                  if spot is not None:
+                      ser["hind"][i] = round(calc_final_cents_kwh(spot, datetime.fromtimestamp(ts, TZ), tariff_cfg), 2)
+                  kwh = kwh_by_ts.get(ts)
+                  if kwh is not None and math.isfinite(kwh):
+                      ser["ost"][i] = round(max(0.0, kwh), 2)
+                  f = slots.get(i)
+                  if f is None:
+                      continue
+                  s = frame_sample(f)
+                  if s["load"] is not None:
+                      ser["tarb"][i] = round(s["load"] * h, 2)
+                  if s["pv"] is not None:
+                      ser["pv"][i] = round(s["pv"] * h, 2)
+                  if s["bat"] is not None:
+                      ser["laad"][i] = round(max(0.0, s["bat"]) * h, 2)
+                      ser["tyhj"][i] = round(max(0.0, -s["bat"]) * h, 2)
+              if not slots and all(v is None for v in ser["ost"]):
+                  return None
+              rec = {"paev": day.isoformat(), "n": n, **ser, "kaadrid": len(slots), "src": src, "v": ANALUUS_VERSION, "cfg": day_hash}
+              rec["complete"] = analysis_complete(rec)
+              return rec
+
+          def update_analysis(tariff_cfg, now):
+              old = {}
+              old_months = {}
+              try:
+                  names = sorted(os.listdir(ANALUUS_DIR))
+              except OSError:
+                  names = []
+              for name in names:
+                  if not re.fullmatch(r"\d{4}-\d{2}\.json", name):
+                      continue
+                  try:
+                      with open(os.path.join(ANALUUS_DIR, name), encoding="utf-8") as f:
+                          data = json.load(f).get("data") or {}
+                      old_months[name[:7]] = data
+                      for rec in data.get("days") or []:
+                          if isinstance(rec, dict) and isinstance(rec.get("paev"), str):
+                              old[rec["paev"]] = rec
+                  except (OSError, ValueError, AttributeError):
+                      warn(f"Analüüsifail {name} ei avane; selle kuu päevad arvutatakse uuesti")
+              day_hash = hashlib.sha1(json.dumps({"v": ANALUUS_VERSION, "cfg": CFG_HASH}, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+              today = now.date()
+              yesterday = today - timedelta(days=1)
+              first = read_solar_start() or yesterday
+              days = {k: json.loads(json.dumps(v)) for k, v in old.items()}   # koopiad: muutuse võrdlus vana failiga
+
+              def is_current(rec):
+                  return rec.get("v") == ANALUUS_VERSION and rec.get("cfg") == day_hash
+
+              # Sel käivitusel olemas: hinnad.json-i read (eilsest; hind ja kWh) ja Estfeedi jooksva kuu päring (recent_kwh)
+              price_map = {r["timestamp"]: r["price"] for r in ee}
+              kwh_map = quarter_kwh(recent_kwh)
+              for r in ee:
+                  if r.get("kwh") is not None and r.get("kwhRes") != "hour":
+                      kwh_map.setdefault(r["timestamp"], r["kwh"])
+
+              # Eilne päev paike.json-i kaadritest (arvutatakse uuesti, kuni kaadrid ja Estfeedi kogused on täielikud)
+              try:
+                  with open("paike.json", encoding="utf-8") as f:
+                      paike_frames = [x for x in ((json.load(f).get("data") or {}).get("frames") or []) if isinstance(x, dict)]
+              except (OSError, ValueError, AttributeError):
+                  paike_frames = []
+              prev_y = days.get(yesterday.isoformat())
+              if not (prev_y and is_current(prev_y) and prev_y.get("complete")):
+                  rec = analysis_day_record(yesterday, paike_frames, price_map, kwh_map, tariff_cfg, day_hash, "paike")
+                  if rec and rec["kaadrid"] and (not prev_y or not is_current(prev_y) or rec["kaadrid"] >= (prev_y.get("kaadrid") or 0)):
+                      days[yesterday.isoformat()] = rec
+
+              # Hiljutised päevad: puuduvad Estfeedi kogused ja hinnad täidetakse ilma Solarmani uuesti küsimata
+              for k in range(2, ANALUUS_KORDUS_PAEVI + 1):
+                  rec = days.get((today - timedelta(days=k)).isoformat())
+                  if not rec or rec.get("noData") or not is_current(rec) or rec.get("complete"):
+                      continue
+                  d0 = datetime.fromisoformat(rec["paev"]).replace(tzinfo=TZ)
+                  t0 = int(d0.timestamp())
+                  for i in range(rec["n"]):
+                      ts = t0 + i * SOLAR_FRAME_S
+                      if rec["ost"][i] is None and kwh_map.get(ts) is not None:
+                          rec["ost"][i] = round(max(0.0, kwh_map[ts]), 2)
+                      spot = price_map.get(ts)
+                      if rec["hind"][i] is None and spot is not None:
+                          rec["hind"][i] = round(calc_final_cents_kwh(spot, datetime.fromtimestamp(ts, TZ), tariff_cfg), 2)
+                  rec["complete"] = analysis_complete(rec)
+
+              # Puuduvad ja vananenud päevad ning paike.json-ist poolikult arvutatud päev Solarmanist (uuemad enne)
+              todo = []
+              day = yesterday
+              while day >= first:
+                  rec = days.get(day.isoformat())
+                  if (not rec or not is_current(rec)
+                          or (rec.get("src") == "paike" and day < yesterday and rec.get("kaadrid", 0) < rec.get("n", 0))):
+                      todo.append(day)
+                  day -= timedelta(days=1)
+              if todo:
+                  token_s, sid = solarman_login()
+                  if not token_s:
+                      warn("Analüüsi ajalugu: Solarmani võtmed puuduvad või sisselogimine ebaõnnestus; varasemaid päevi ei laaditud")
+                  else:
+                      batch = todo[:MAX_ANALUUS_PARING]
+                      b0 = datetime(batch[-1].year, batch[-1].month, batch[-1].day, tzinfo=TZ)
+                      b1 = datetime(batch[0].year, batch[0].month, batch[0].day, tzinfo=TZ) + timedelta(days=1)
+                      prices = fetch_nps_prices(b0, b1, strict=False)
+                      b_prices = dict(price_map)
+                      b_prices.update({r["timestamp"]: r["price"] for r in prices})
+                      b_kwh = dict(kwh_map)
+                      if client_id and client_secret and eic:
+                          e_token = get_estfeed_token(client_id, client_secret)
+                          fetched = fetch_estfeed_range(e_token, eic, b0, min(b1, now)) if e_token else None
+                          if fetched is None:
+                              warn("Analüüsi ajalugu: Estfeedi päring ebaõnnestus; ost võrgust täidetakse järgmisel käivitusel")
+                              batch = []   # ilma ostuta kirje saaks kehtiva v/cfg ega arvutataks uuesti
+                          else:
+                              b_kwh.update(quarter_kwh(fetched))
+                      if not prices:
+                          warn("Analüüsi ajalugu: börsihindu ei saanud laadida; varasemad päevad arvutatakse järgmisel käivitusel")
+                          batch = []
+                      loaded = 0
+                      for day in batch:
+                          frames = solarman_day_frames(token_s, sid, day)
+                          if frames is None:
+                              warn("Analüüsi ajalugu: Solarmani päevapäring ebaõnnestus; ülejäänud päevad järgmisel käivitusel")
+                              break
+                          rec = analysis_day_record(day, frames, b_prices, b_kwh, tariff_cfg, day_hash, "solarman")
+                          days[day.isoformat()] = rec or {"paev": day.isoformat(), "noData": True, "src": "solarman", "v": ANALUUS_VERSION, "cfg": day_hash}
+                          loaded += 1
+                      print(f"Analüüsi ajalugu: Solarmanist laaditi {loaded} päeva, ootel veel {max(0, len(todo) - loaded)}.")
+
+              # Kuude failid: kirjutatakse ainult muutunud kuu (lukk.py krüpteerib ainult muutunud faili uuesti)
+              by_month = {}
+              for k in sorted(days):
+                  if first.isoformat() <= k < today.isoformat():
+                      by_month.setdefault(k[:7], []).append(days[k])
+              written = 0
+              for month, recs in sorted(by_month.items()):
+                  data = {"kuu": month, "days": recs}
+                  if old_months.get(month) == data:
+                      continue
+                  os.makedirs(ANALUUS_DIR, exist_ok=True)
+                  out = {"success": True, "generatedAt": utc_now_iso(),
+                         "source": "Solarman (inverter, 15-min) + Elering (lõpphind, Estfeed ost võrgust)", "data": data}
+                  path = os.path.join(ANALUUS_DIR, f"{month}.json")
+                  with open(path + ".tmp", "w", encoding="utf-8") as f:
+                      json.dump(out, f, separators=(",", ":"), allow_nan=False)
+                  os.replace(path + ".tmp", path)
+                  written += 1
+              print(f"Analüüsi ajalugu: {len(by_month)} kuud, uuendati {written}.")
+
+          try:
+              update_analysis(tariff_cfg, now)
+          except Exception as e:  # analüüsi viga ei tohi takistada hinnad.json-i ega paevad.json-i uuendamist
+              warn(f"Analüüsi ajalugu ei õnnestunud uuendada: {e}")
+
           # 6. Faili olekuinfo: lehed saavad eristada värsket ja eelmisest failist säilitatud andmestikku
           meta = {
               "pricesOk": prices_ok,
@@ -1789,7 +1987,8 @@ jobs:
       - name: Lukusta andmefailid
         env:
           LEHE_PAROOL: ${{ secrets.LEHE_PAROOL }}
-        run: '"$LUKK_PY" .github/scripts/lukk.py lukusta hinnad.json paevad.json'
+        # Muutumata kuufail taastatakse baidi täpsusega, uus või muutunud krüpteeritakse
+        run: 'shopt -s nullglob; "$LUKK_PY" .github/scripts/lukk.py lukusta hinnad.json paevad.json analuus/*.json'
 
       - name: Salvesta muudatus
         env:
@@ -1798,6 +1997,7 @@ jobs:
           set -euo pipefail
           git add hinnad.json
           if [ -f paevad.json ]; then git add paevad.json; fi
+          if [ -d analuus ]; then git add analuus; fi
           # lukk.json: loodud, uuendatud (parooli vahetus) või kustutatud (kaitse maha võetud)
           if [ -f lukk.json ] || git ls-files --error-unmatch lukk.json >/dev/null 2>&1; then git add lukk.json; fi
           if git diff --staged --quiet; then

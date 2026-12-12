@@ -6,6 +6,7 @@ User-agent: *
 Disallow: /hinnad.json
 Disallow: /paike.json
 Disallow: /paevad.json
+Disallow: /analuus/
 Disallow: /lukk.json
 Disallow: /css/
 Disallow: /js/
